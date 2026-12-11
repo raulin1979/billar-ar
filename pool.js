@@ -21,6 +21,7 @@ const pool = (() => {
   // Posiciones en espacio de pantalla (overlay).
   let cue = null;      // bola blanca
   let target = null;   // bola objetivo
+  let detectedBalls = []; // bolas detectadas por vision artificial
 
   // Radio aproximado de una bola en pantalla (px).
   const BALL_R = 14;
@@ -309,6 +310,8 @@ const pool = (() => {
     setTarget(p) { target = p; },
     getCue() { return cue; },
     getTarget() { return target; },
+    setDetectedBalls(balls) { detectedBalls = balls; },
+    getDetectedBalls() { return detectedBalls; },
     render,
     getTableRect,
     getPockets,

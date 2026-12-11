@@ -36,6 +36,7 @@ const ui = (() => {
     btnCalibrate.classList.remove('active');
     cornerEls.forEach((c) => c.classList.remove('active'));
     tableLostSince = null;
+    pool.setDetectedBalls([]);
     pool.clear();
     announce('Juego reiniciado. Coloca la bola blanca y el objetivo.');
   }
@@ -65,6 +66,77 @@ const ui = (() => {
     group.forEach((b) => b.classList.toggle('active', b.getAttribute(attr) === value));
   }
 
+  // ---------- Vision artificial continua ----------
+  let visionActive = false;
+  let visionFrameId = null;
+  const visionStatusText = document.getElementById('visionStatusText');
+
+  async function startVision() {
+    if (visionActive || !cameraActive) return;
+    visionActive = true;
+    const ok = await vision.ensureOpenCV();
+    if (!ok) {
+      if (visionStatusText) visionStatusText.textContent = 'OpenCV no disponible';
+      visionActive = false;
+      return;
+    }
+    if (visionStatusText) visionStatusText.textContent = 'IA: detectando...';
+    visionLoop();
+  }
+
+  function stopVision() {
+    visionActive = false;
+    if (visionFrameId) { cancelAnimationFrame(visionFrameId); visionFrameId = null; }
+    if (visionStatusText) visionStatusText.textContent = 'IA: detenida';
+  }
+
+  async function visionLoop() {
+    if (!visionActive) return;
+    const cameraEl = camera.video;
+    let frame = { corners: null, balls: [] };
+    try {
+      frame = await vision.processFrame(cameraEl);
+    } catch (err) {
+      console.error('Vision frame error:', err);
+    }
+
+    pool.setDetectedBalls(frame.balls || []);
+
+    if (visionStatusText) {
+      visionStatusText.textContent = `IA: ${frame.balls && frame.balls.length} bolas`;
+    }
+
+    // Si no hay bolas manuales colocadas y la vision detecto la blanca y un objetivo,
+    // calcula y dibuja trayectorias automaticamente segun el boton seleccionado.
+    if (!pool.getCue() && !pool.getTarget() && frame.balls) {
+      const activeBall = document.querySelector('.ball-btn.active');
+      const wanted = activeBall ? activeBall.getAttribute('data-ball') : 'solid';
+      const cueBall = frame.balls.find((b) => b.tipo === 'cue');
+      let targetBall = null;
+      if (wanted === 'eight') {
+        targetBall = frame.balls.find((b) => b.tipo === 'eight');
+      } else if (wanted === 'striped') {
+        targetBall = frame.balls.find((b) => b.tipo === 'striped');
+      } else {
+        targetBall = frame.balls.find((b) => b.tipo === 'solid');
+      }
+      if (!targetBall) {
+        targetBall = frame.balls.find((b) => b.tipo !== 'cue' && b.tipo !== 'eight');
+      }
+      if (cueBall && targetBall) {
+        pool.setCue({ x: cueBall.x, y: cueBall.y });
+        pool.setTarget({ x: targetBall.x, y: targetBall.y });
+      }
+    }
+
+    // Si hay corners detectados de vision, sincroniza calibracion visual (sin modo arrastre)
+    if (frame.corners && frame.corners.length === 4 && !calibrating) {
+      pool.setCorners(frame.corners);
+    }
+
+    visionFrameId = requestAnimationFrame(visionLoop);
+  }
+
   // ---------- Camara ----------
   btnCam.addEventListener('click', async () => {
     if (!cameraActive) {
@@ -74,6 +146,7 @@ const ui = (() => {
         btnCam.textContent = 'Detener camara';
         btnCam.classList.add('active');
         pool.render(camera);
+        await startVision();
       } catch (err) {
         alert('No se pudo iniciar la camara: ' + err.message);
       }
@@ -83,6 +156,8 @@ const ui = (() => {
       btnCam.textContent = 'Iniciar camara';
       btnCam.classList.remove('active');
       pool.clear();
+      stopVision();
+      pool.setDetectedBalls([]);
     }
   });
 
