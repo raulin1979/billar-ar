@@ -99,12 +99,19 @@ const ui = (() => {
       ballsCountText.textContent = `${frame.balls && frame.balls.length} bolas`;
     }
 
+    // Indicador visual de diagnostico en vivo: porcentaje de verde y estado del tapete.
+    const greenPct = Math.round((camera.lastGreenPct || 0) * 100);
+    if (visionStatusText) {
+      if (frame.corners && frame.corners.length === 4) {
+        visionStatusText.textContent = `Mesa encuadrada (${frame.balls && frame.balls.length} bolas)`;
+      } else {
+        visionStatusText.textContent = `Buscando tapete... (${greenPct}% verde)`;
+      }
+    }
+
     // Aviso de voz una sola vez al detectar el tapete.
     if (frame.announced) {
       announce('Tapete detectado');
-      if (visionStatusText) visionStatusText.textContent = 'IA: tapete detectado';
-    } else if (visionStatusText && frame.balls) {
-      visionStatusText.textContent = `IA: ${frame.balls.length} bolas`;
     }
 
     // Si la vision detecto la blanca y un objetivo, calcula y dibuja trayectorias

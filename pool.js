@@ -232,7 +232,22 @@ const pool = (() => {
     });
   }
 
-  function drawCalibration(camera) {
+  // Contorno verde del tapete detectado: se dibuja solo mientras haya mesa
+// encuadrada y se borra inmediatamente al perderla (calibCorners se nula cada frame).
+function drawTableContour() {
+    if (!calibCorners || calibCorners.length !== 4) return;
+    const pts = [calibCorners[0], calibCorners[1], calibCorners[2], calibCorners[3], calibCorners[0]];
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.strokeStyle = '#2ecc71';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+}
+
+function drawCalibration(camera) {
     if (!calibrating) return;
     const diff = DIFF[difficulty];
     calibCorners.forEach((c) => {
@@ -253,6 +268,7 @@ const pool = (() => {
 
   function render(camera) {
     clear();
+    drawTableContour();
     drawTrajectory(camera);
     drawCalibration(camera);
     requestAnimationFrame(() => render(camera));

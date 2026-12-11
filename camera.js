@@ -17,6 +17,7 @@ const camera = (() => {
   let lastTableCorners = null;   // [{x,y}, {x,y}, {x,y}, {x,y}] o null
   let tableDetectedAnnounced = false;
   let lastDetectedBalls = [];    // bolas detectadas en el último frame
+  let lastGreenPct = 0;          // porcentaje de pixeles verdes (tapete) en el frame
 
   async function start() {
     if (stream) return;
@@ -129,6 +130,8 @@ const camera = (() => {
         tableCount++;
       }
     }
+    lastGreenPct = tableCount / (pw * ph);
+
     // Si el tapete ocupa menos del 15% de la imagen, no hay mesa.
     if (tableCount < pw * ph * 0.15) return null;
 
@@ -360,6 +363,7 @@ const camera = (() => {
     start, stop, screenToVideo, videoToScreen, onResize, video, overlay,
     processFrameNow, resetDetection,
     get lastCorners() { return lastTableCorners; },
-    get lastBalls() { return lastDetectedBalls; }
+    get lastBalls() { return lastDetectedBalls; },
+    get lastGreenPct() { return lastGreenPct; }
   };
 })();
