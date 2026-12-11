@@ -4,17 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Pool Coach — Trayectorias</title>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <div class="app">
     <div class="stage">
       <video id="cameraVideo" autoplay playsinline muted></video>
       <canvas id="overlay" class="overlay"></canvas>
-      <div class="corner" id="corner-0" data-index="0"></div>
-      <div class="corner" id="corner-1" data-index="1"></div>
-      <div class="corner" id="corner-2" data-index="2"></div>
-      <div class="corner" id="corner-3" data-index="3"></div>
     </div>
 
     <div class="toolbar">
@@ -30,22 +26,18 @@
       <button id="btnDiffMedium" class="btn diff-btn" data-diff="medium">Naranja</button>
       <button id="btnDiffHard" class="btn diff-btn" data-diff="hard">Rojo</button>
       <div class="separator"></div>
-      <button id="btnCalibrate" class="btn btn-calibrate">Calibrar Mesa</button>
+      <button id="btnDetect" class="btn btn-detect">Detectar Mesa</button>
       <button id="btnReset" class="btn btn-reset">RESETEAR</button>
     </div>
 
-    <div class="hint">
-      Toca la mesa para colocar la bola blanca y el objetivo. Arrastra las esquinas en modo calibración.
-    </div>
-
     <div id="visionStatus" class="vision-status">
-      IA: <span id="visionStatusText">Cargando OpenCV...</span>
+      IA: <span id="visionStatusText">Cargando OpenCV...</span> | <span id="ballsCount">0 bolas</span>
     </div>
   </div>
 
-  <script src="camera.js?v=8"></script>
-  <script src="pool.js?v=8"></script>
-  <script src="ui.js?v=8"></script>
-  <script src="vision.js?v=8"></script>
+  <script src="camera.js?v=9"></script>
+  <script src="pool.js?v=9"></script>
+  <script src="ui.js?v=9"></script>
+  <script src="vision.js?v=9"></script>
 </body>
 </html>

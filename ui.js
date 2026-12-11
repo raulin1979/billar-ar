@@ -2,17 +2,18 @@ const ui = (() => {
   const btnCam = document.getElementById('btnCam');
   const ballBtns = document.querySelectorAll('.ball-btn');
   const diffBtns = document.querySelectorAll('.diff-btn');
-  const btnCalibrate = document.getElementById('btnCalibrate');
+  const btnDetect = document.getElementById('btnDetect');
   const btnReset = document.getElementById('btnReset');
-  const cornerEls = document.querySelectorAll('.corner');
   const overlay = document.getElementById('overlay');
+  const visionStatusText = document.getElementById('visionStatusText');
+  const ballsCountText = document.getElementById('ballsCount');
 
   let cameraActive = false;
-  let calibrateMode = false;
-  let draggingCorner = null;
+  let visionActive = false;
+  let visionFrameId = null;
 
   // ---------- Reinicio condicional ----------
-  // La mesa (tablero) se reinicia solo al pulsar RESETEAR o al perder el tablero
+  // La mesa se reinicia solo al pulsar RESETEAR o al perder el tablero
   // durante mas de 3 segundos seguidos. No se reinicia al cambiar bola/dificultad.
   let tableLostSince = null;
   const TABLE_LOSE_THRESHOLD_MS = 3000;
@@ -32,13 +33,12 @@ const ui = (() => {
     pool.setTarget(null);
     pool.setCorners(null);
     pool.setCalibrating(false);
-    calibrateMode = false;
-    btnCalibrate.classList.remove('active');
-    cornerEls.forEach((c) => c.classList.remove('active'));
+    camera.resetDetection();
     tableLostSince = null;
     pool.setDetectedBalls([]);
+    if (ballsCountText) ballsCountText.textContent = '0 bolas';
     pool.clear();
-    announce('Juego reiniciado. Coloca la bola blanca y el objetivo.');
+    announce('Juego reiniciado.');
   }
 
   btnReset.addEventListener('click', () => {
@@ -46,7 +46,7 @@ const ui = (() => {
   });
 
   function tickTableLost() {
-    const hasTable = calibrateMode || pool.getCue() || pool.getTarget();
+    const hasTable = camera.lastCorners || pool.getCue() || pool.getTarget();
     if (hasTable) {
       tableLostSince = null;
       return;
@@ -66,20 +66,10 @@ const ui = (() => {
     group.forEach((b) => b.classList.toggle('active', b.getAttribute(attr) === value));
   }
 
-  // ---------- Vision artificial continua ----------
-  let visionActive = false;
-  let visionFrameId = null;
-  const visionStatusText = document.getElementById('visionStatusText');
-
+  // ---------- Vision artificial continua (tapete + bolas + trayectorias) ----------
   async function startVision() {
     if (visionActive || !cameraActive) return;
     visionActive = true;
-    const ok = await vision.ensureOpenCV();
-    if (!ok) {
-      if (visionStatusText) visionStatusText.textContent = 'OpenCV no disponible';
-      visionActive = false;
-      return;
-    }
     if (visionStatusText) visionStatusText.textContent = 'IA: detectando...';
     visionLoop();
   }
@@ -88,26 +78,37 @@ const ui = (() => {
     visionActive = false;
     if (visionFrameId) { cancelAnimationFrame(visionFrameId); visionFrameId = null; }
     if (visionStatusText) visionStatusText.textContent = 'IA: detenida';
+    if (ballsCountText) ballsCountText.textContent = '0 bolas';
   }
 
   async function visionLoop() {
     if (!visionActive) return;
     const cameraEl = camera.video;
-    let frame = { corners: null, balls: [] };
+    let frame = { corners: null, balls: [], announced: false };
     try {
-      frame = await vision.processFrame(cameraEl);
+      frame = camera.processFrameNow(cameraEl);
     } catch (err) {
       console.error('Vision frame error:', err);
     }
 
     pool.setDetectedBalls(frame.balls || []);
+    pool.setCorners(frame.corners || null);
 
-    if (visionStatusText) {
-      visionStatusText.textContent = `IA: ${frame.balls && frame.balls.length} bolas`;
+    // Contador de bolas detectadas.
+    if (ballsCountText) {
+      ballsCountText.textContent = `${frame.balls && frame.balls.length} bolas`;
     }
 
-    // Si no hay bolas manuales colocadas y la vision detecto la blanca y un objetivo,
-    // calcula y dibuja trayectorias automaticamente segun el boton seleccionado.
+    // Aviso de voz una sola vez al detectar el tapete.
+    if (frame.announced) {
+      announce('Tapete detectado');
+      if (visionStatusText) visionStatusText.textContent = 'IA: tapete detectado';
+    } else if (visionStatusText && frame.balls) {
+      visionStatusText.textContent = `IA: ${frame.balls.length} bolas`;
+    }
+
+    // Si la vision detecto la blanca y un objetivo, calcula y dibuja trayectorias
+    // automaticamente segun el boton seleccionado (Lisas, Rayadas o Bola 8).
     if (!pool.getCue() && !pool.getTarget() && frame.balls) {
       const activeBall = document.querySelector('.ball-btn.active');
       const wanted = activeBall ? activeBall.getAttribute('data-ball') : 'solid';
@@ -127,11 +128,6 @@ const ui = (() => {
         pool.setCue({ x: cueBall.x, y: cueBall.y });
         pool.setTarget({ x: targetBall.x, y: targetBall.y });
       }
-    }
-
-    // Si hay corners detectados de vision, sincroniza calibracion visual (sin modo arrastre)
-    if (frame.corners && frame.corners.length === 4 && !calibrating) {
-      pool.setCorners(frame.corners);
     }
 
     visionFrameId = requestAnimationFrame(visionLoop);
@@ -158,8 +154,33 @@ const ui = (() => {
       pool.clear();
       stopVision();
       pool.setDetectedBalls([]);
+      camera.resetDetection();
     }
   });
+
+  // ---------- Boton Detectar Mesa (fuerza deteccion y anuncio de voz) ----------
+  btnDetect.addEventListener('click', () => {
+    if (!cameraActive) {
+      alert('Inicia la camara primero.');
+      return;
+    }
+    const frame = camera.processFrameNow(camera.video);
+    pool.setDetectedBalls(frame.balls || []);
+    pool.setCorners(frame.corners || null);
+    if (ballsCountText) {
+      ballsCountText.textContent = `${frame.balls && frame.balls.length} bolas`;
+    }
+    if (frame.announced) {
+      announce('Tapete detectado');
+      if (visionStatusText) visionStatusText.textContent = 'IA: tapete detectado';
+    } else {
+      announce(frame.corners ? 'Tapete detectado' : 'No se encontro el tapete.');
+      if (visionStatusText) visionStatusText.textContent = frame.corners ? 'IA: tapete detectado' : 'IA: sin tapete';
+    }
+  });
+
+  btnDetect.classList.add('btn');
+  btnDetect.textContent = 'Detectar Mesa';
 
   // ---------- Tipo de bola ----------
   ballBtns.forEach((b) => {
@@ -176,104 +197,6 @@ const ui = (() => {
       setActive(diffBtns, 'data-diff', b.getAttribute('data-diff'));
     });
   });
-
-  // ---------- Modo calibracion ----------
-  btnCalibrate.addEventListener('click', () => {
-    calibrateMode = !calibrateMode;
-    pool.setCalibrating(calibrateMode);
-    btnCalibrate.classList.toggle('active', calibrateMode);
-    cornerEls.forEach((c) => c.classList.toggle('active', calibrateMode));
-
-    if (calibrateMode) {
-      const r = camera.video.getBoundingClientRect();
-      const o = overlay.getBoundingClientRect();
-      const init = [
-        { x: r.left - o.left, y: r.top - o.top },
-        { x: r.right - o.left, y: r.top - o.top },
-        { x: r.right - o.left, y: r.bottom - o.top },
-        { x: r.left - o.left, y: r.bottom - o.top }
-      ];
-      pool.setCorners(init);
-      init.forEach((p, i) => {
-        cornerEls[i].style.left = (p.x - 18) + 'px';
-        cornerEls[i].style.top = (p.y - 18) + 'px';
-      });
-    } else {
-      pool.setCorners(null);
-    }
-  });
-
-  // Sincroniza las posiciones del DOM en pool (fuente de verdad)
-  function syncCornersFromDOM() {
-    const cur = [];
-    cornerEls.forEach((c) => {
-      cur.push({ x: parseFloat(c.style.left) + 18, y: parseFloat(c.style.top) + 18 });
-    });
-    pool.setCorners(cur);
-  }
-
-  // ---------- Arrastre de esquinas ----------
-  function startDrag(index) {
-    if (!calibrateMode) return;
-    draggingCorner = index;
-    cornerEls[index].classList.add('dragging');
-  }
-  function endDrag() {
-    if (draggingCorner === null) return;
-    cornerEls[draggingCorner].classList.remove('dragging');
-    syncCornersFromDOM();
-    draggingCorner = null;
-  }
-  function moveTo(index, clientX, clientY) {
-    const o = overlay.getBoundingClientRect();
-    const x = clientX - o.left;
-    const y = clientY - o.top;
-    const c = cornerEls[index];
-    c.style.left = (x - 18) + 'px';
-    c.style.top = (y - 18) + 'px';
-    syncCornersFromDOM();
-  }
-
-  cornerEls.forEach((c, i) => {
-    c.addEventListener('mousedown', (e) => { startDrag(i); });
-    c.addEventListener('touchstart', (e) => { e.preventDefault(); startDrag(i); }, { passive: false });
-  });
-  overlay.addEventListener('mouseup', endDrag);
-  overlay.addEventListener('touchend', (e) => { e.preventDefault(); endDrag(); });
-  overlay.addEventListener('touchcancel', (e) => { e.preventDefault(); endDrag(); });
-  overlay.addEventListener('mousemove', (e) => { if (draggingCorner !== null) moveTo(draggingCorner, e.clientX, e.clientY); });
-  overlay.addEventListener('touchmove', (e) => {
-    if (draggingCorner === null) return;
-    e.preventDefault();
-    moveTo(draggingCorner, e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-  }, { passive: false });
-
-  // ---------- Toque en la mesa: coloca blanca y objetivo ----------
-  function placePoint(clientX, clientY) {
-    if (calibrateMode || draggingCorner !== null) return;
-    const videoPt = camera.screenToVideo(clientX, clientY);
-    if (!videoPt) return;
-    const screenPt = camera.videoToScreen(videoPt.x, videoPt.y);
-    if (!screenPt) return;
-
-    const cue = pool.getCue();
-    const target = pool.getTarget();
-    if (!cue) {
-      pool.setCue(screenPt);
-    } else if (!target) {
-      pool.setTarget(screenPt);
-    } else {
-      pool.setCue(screenPt);
-      pool.setTarget(null);
-    }
-  }
-
-  overlay.addEventListener('mousedown', (e) => placePoint(e.clientX, e.clientY));
-  overlay.addEventListener('touchstart', (e) => {
-    if (calibrateMode || draggingCorner !== null) return;
-    e.preventDefault();
-    placePoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-  }, { passive: false });
 
   return {};
 })();

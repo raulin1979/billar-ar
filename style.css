@@ -128,8 +128,8 @@ html, body {
 
 .btn-cam { background: #b33939; }
 .btn-cam.active { background: #2ecc71; }
-.btn-calibrate { background: #6d5c4e; }
-.btn-calibrate.active { background: #f1c40f; color: #0b1f14; }
+.btn-detect { background: #1e5a3c; }
+.btn-detect.active { background: #2ecc71; color: #0b1f14; }
 
 .ball-btn { background: #1e5a3c; }
 .diff-btn { background: #1e5a3c; }
