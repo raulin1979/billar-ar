@@ -102,16 +102,20 @@ html, body {
   align-items: center;
   justify-content: center;
   height: 40px;
-  padding: 0 14px;
+  padding: 0 10px;
   border: none;
   border-radius: 20px;
   background: #1e5a3c;
   color: #fff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   user-select: none;
   touch-action: manipulation;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .btn:active {
   background: #2ecc71;
