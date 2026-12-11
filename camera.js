@@ -187,16 +187,68 @@ const camera = (() => {
     }
     if (topLeftX === null || topRightX === null || bottomLeftX === null || bottomRightX === null) return null;
 
+    // Reúne todos los píxeles de tapete detectados y alinea las 4 esquinas
+    // usando el casco convexo (convex hull) del contorno real del tapete.
+    const tablePixels = [];
+    for (let y = 0; y < ph; y++) {
+      for (let x = 0; x < pw; x++) {
+        if (isTable[y * pw + x]) tablePixels.push({ x, y });
+      }
+    }
+    const hullCorners = hullTableCorners(tablePixels);
+    if (!hullCorners) return null;
+
     // Mapear de coordenadas del canvas oculto (320x180) a coordenadas de pantalla/overlay.
     const mapX = (x) => (x / pw) * overlay.clientWidth;
     const mapY = (y) => (y / ph) * overlay.clientHeight;
 
-    return [
-      { x: mapX(topLeftX),   y: mapY(topY) },    // superior-izquierda
-      { x: mapX(topRightX),  y: mapY(topY) },    // superior-derecha
-      { x: mapX(bottomRightX), y: mapY(bottomY) }, // inferior-derecha
-      { x: mapX(bottomLeftX),  y: mapY(bottomY) }  // inferior-izquierda
-    ];
+    return hullCorners.map((p) => ({ x: mapX(p.x), y: mapY(p.y) }));
+  }
+
+  // Producto cruz de OA x OB.
+  function cross(o, a, b) {
+    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  }
+
+  // Convex hull de un conjunto de puntos (monotone chain). Devuelve los vértices
+  // del casco en sentido antihorario, sin repetir el primero al final.
+  function convexHull(pts) {
+    const sorted = pts.slice().sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+    if (sorted.length <= 2) return sorted;
+    const lower = [];
+    for (const p of sorted) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    }
+    const upper = [];
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const p = sorted[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      upper.push(p);
+    }
+    upper.pop(); lower.pop();
+    return lower.concat(upper);
+  }
+
+  // Aproxima las 4 esquinas del tapete a partir del casco convexo de los píxeles
+  // detectados, alineando el contorno al borde real del tapete (convex hull).
+  function hullTableCorners(pixels) {
+    const hull = convexHull(pixels);
+    if (hull.length < 4) return null;
+    // Centroide del casco.
+    const cx = hull.reduce((s, p) => s + p.x, 0) / hull.length;
+    const cy = hull.reduce((s, p) => s + p.y, 0) / hull.length;
+    // Clasifica cada vértice del casco por cuadrante respecto al centroide y
+    // conserva el más lejano de cada uno (esquinas TL, TR, BR, BL).
+    const quad = { tl: null, tr: null, br: null, bl: null };
+    let best = { tl: -1, tr: -1, br: -1, bl: -1 };
+    for (const p of hull) {
+      const dx = p.x - cx, dy = p.y - cy;
+      const key = dx <= 0 && dy <= 0 ? 'tl' : dx > 0 && dy <= 0 ? 'tr' : dx > 0 && dy > 0 ? 'br' : 'bl';
+      const d = dx * dx + dy * dy;
+      if (d > best[key]) { best[key] = d; quad[key] = p; }
+    }
+    return [quad.tl, quad.tr, quad.br, quad.bl];
   }
 
   // Verifica si un punto está dentro del polígono de 4 esquinas (ray casting).
@@ -213,7 +265,37 @@ const camera = (() => {
     return inside;
   }
 
-  // Detecta bolas dentro del polígono del tapete (con margen interior del 4%).
+  // Devuelve el color promedio del tapete (centro de la imagen) y un helper HSL.
+  function tapeteColor(data, pw, ph) {
+    const cx = Math.floor(pw / 2), cy = Math.floor(ph / 2);
+    const midIdx = (cy * pw + cx) * 4;
+    return { r: data[midIdx], g: data[midIdx + 1], b: data[midIdx + 2] };
+  }
+
+  // Clasifica el tipo de bola muestreando un anillo alrededor del centro.
+  function clasificarBola(data, pw, ph, cxProc, cyProc, rProc) {
+    let total = 0, bright = 0;
+    const innerR = Math.max(2, rProc * 0.35);
+    const outerR = rProc * 0.88;
+    const step = 1.5;
+    for (let a = 0; a < Math.PI * 2; a += 0.25) {
+      for (let rr = 0; rr < outerR; rr += step) {
+        const px = cxProc + Math.cos(a) * rr;
+        const py = cyProc + Math.sin(a) * rr;
+        if (px < 0 || px >= pw || py < 0 || py >= ph) continue;
+        const v = data[(Math.floor(py) * pw + Math.floor(px)) * 4];
+        total++;
+        if (v > 200) bright++;
+      }
+    }
+    const pct = total === 0 ? 0 : bright / total;
+    if (pct > 0.85) return 'cue';      // blanca casi toda blanca
+    if (pct < 0.15) return 'eight';    // negra muy oscura
+    return pct > 0.30 ? 'striped' : 'solid';
+  }
+
+  // Detecta bolas dentro del polígono del tapete con máscara por diferencia de color,
+  // componentes conectados, filtro de radio y clasificación.
   function detectBallsInTable(poly) {
     if (!poly || poly.length !== 4) return [];
     const vw = video.videoWidth || videoWidth;
@@ -224,17 +306,20 @@ const camera = (() => {
     const pw = procCanvas.width;
     const ph = procCanvas.height;
 
-    // Color promedio del tapete en el centro de la mesa.
-    const cx = Math.floor(pw / 2), cy = Math.floor(ph / 2);
-    const midIdx = (cy * pw + cx) * 4;
-    const tapeteR = data[midIdx], tapeteG = data[midIdx + 1], tapeteB = data[midIdx + 2];
+    const tapete = tapeteColor(data, pw, ph);
 
-    // Construye máscara de píxeles que contrastan con el tapete (distancia RGB > 45).
+    // Máscara: diferencia absoluta RGB > 65 respecto al tapete, o saturación muy baja
+    // (bola blanca brillante o bola negra muy oscura).
     const isBall = new Uint8Array(pw * ph);
     for (let i = 0; i < data.length; i += 4) {
       const r = data[i], g = data[i + 1], b = data[i + 2];
-      const d = Math.hypot(r - tapeteR, g - tapeteG, b - tapeteB);
-      if (d > 45) isBall[i >> 2] = 1;
+      const d = Math.abs(r - tapete.r) + Math.abs(g - tapete.g) + Math.abs(b - tapete.b);
+      let hsl = null;
+      if (d <= 65) {
+        hsl = rgbToHsl(r, g, b);
+        if (hsl.s < 15) isBall[i >> 2] = 1;  // muy desaturado -> blanca o negra
+      }
+      if (d > 65) isBall[i >> 2] = 1;
     }
 
     // Polígono en coordenadas del canvas oculto (320x180).
@@ -243,10 +328,16 @@ const camera = (() => {
       y: (p.y / overlay.clientHeight) * ph
     }));
 
-    // Agrupación simple: busca píxeles de bola dentro del polígono y agrupa por proximidad.
+    // Ancho de mesa en coordenadas de proc (para filtro de radio 1.2% - 4.5%).
+    const xs = polyProc.map(p => p.x);
+    const ys = polyProc.map(p => p.y);
+    const tableW = Math.max(...xs) - Math.min(...xs);
+    const rMin = tableW * 0.012;
+    const rMax = tableW * 0.045;
+
+    // Componentes conectados (flood fill 4-conexo) dentro del polígono.
     const visited = new Uint8Array(pw * ph);
     const balls = [];
-    const margin = 0.04; // 4% de margen interior para no pillar troneras.
 
     function polyContainsProc(x, y) {
       return pointInPolygon({ x, y }, polyProc);
@@ -257,12 +348,11 @@ const camera = (() => {
         const idx = y * pw + x;
         if (!isBall[idx] || visited[idx]) continue;
         if (!polyContainsProc(x, y)) continue;
-        // Flood fill limitado para encontrar la mancha circular.
         const stack = [{ x, y }];
         visited[idx] = 1;
         let minX = x, maxX = x, minY = y, maxY = y;
         let count = 0;
-        while (stack.length > 0 && count < 2000) {
+        while (stack.length > 0 && count < 5000) {
           const cur = stack.pop();
           count++;
           minX = Math.min(minX, cur.x); maxX = Math.max(maxX, cur.x);
@@ -277,47 +367,24 @@ const camera = (() => {
             stack.push({ x: nx, y: ny });
           }
         }
-        // Solo manchas de tamaño razonable (bola).
         const w = maxX - minX + 1;
         const h = maxY - minY + 1;
-        const area = count;
-        if (w < 6 || w > 40 || h < 6 || h > 40 || area < 20 || area > 600) continue;
-        // Debe ser aproximadamente circular.
-        if (Math.abs(w - h) > Math.max(w, h) * 0.4) continue;
+        const r = Math.max(w, h) / 2;
+        // Filtro por tamaño razonable de bola (radio entre 1.2% y 4.5% del ancho de mesa)
+        // y forma aproximadamente circular.
+        if (r < rMin || r > rMax) continue;
+        if (Math.abs(w - h) > Math.max(w, h) * 0.5) continue;
+        if (count < Math.PI * r * r * 0.25) continue;
 
         const cxProc = (minX + maxX) / 2;
         const cyProc = (minY + maxY) / 2;
-        const rProc = Math.max(w, h) / 2;
 
         // Mapea de vuelta a coordenadas de pantalla.
         const scrX = (cxProc / pw) * overlay.clientWidth;
         const scrY = (cyProc / ph) * overlay.clientHeight;
-        const scrR = ((rProc / Math.min(pw, ph)) * Math.min(overlay.clientWidth, overlay.clientHeight));
+        const scrR = ((r / Math.min(pw, ph)) * Math.min(overlay.clientWidth, overlay.clientHeight));
 
-        // Clasifica tipo de bola por porcentaje de blanco (ignorando centro brillante).
-        // Muestreo anular alrededor del centro.
-        let total = 0, bright = 0;
-        const innerR = Math.max(2, rProc * 0.35);
-        const outerR = rProc * 0.88;
-        const step = 1.5;
-        for (let a = 0; a < Math.PI * 2; a += 0.25) {
-          for (let rr = 0; rr < outerR; rr += step) {
-            const px = cxProc + Math.cos(a) * rr;
-            const py = cyProc + Math.sin(a) * rr;
-            if (px < 0 || px >= pw || py < 0 || py >= ph) continue;
-            const v = data[(Math.floor(py) * pw + Math.floor(px)) * 4];
-            total++;
-            if (v > 200) bright++;
-            if (rr >= innerR && v > 200) {
-              // anillo brillante -> rayada
-            }
-          }
-        }
-        const overallPct = total === 0 ? 0 : bright / total;
-        let tipo = 'solid';
-        if (overallPct > 0.85) tipo = 'cue';
-        else if (overallPct < 0.15) tipo = 'eight';
-        else if (overallPct > 0.30) tipo = 'striped';
+        const tipo = clasificarBola(data, pw, ph, cxProc, cyProc, r);
 
         lastDetectedBalls.push({ id: balls.length, tipo, x: scrX, y: scrY, radio: scrR });
         balls.push({ id: balls.length, tipo, x: scrX, y: scrY, radio: scrR });

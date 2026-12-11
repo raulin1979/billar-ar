@@ -43,6 +43,23 @@ const pool = (() => {
     ctx.stroke();
   }
 
+  const BALL_LABEL = { cue: 'Blanca', solid: 'Lisa', striped: 'Rayada', eight: '8' };
+  const BALL_COLOR = { cue: '#fff', solid: '#000', striped: '#2ecc71', eight: '#e74c3c' };
+
+  // Dibuja un círculo visible con etiqueta alrededor de cada bola detectada.
+  function drawDetectedBalls() {
+    detectedBalls.forEach((b) => {
+      const r = Math.max(b.radio || BALL_R, BALL_R);
+      const color = BALL_COLOR[b.tipo] || '#fff';
+      drawCircle(b, r, color, false);
+      ctx.fillStyle = color;
+      ctx.font = 'bold 12px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(BALL_LABEL[b.tipo] || b.tipo, b.x, b.y - r - 8);
+    });
+  }
+
   // Dibuja una linea recta entre dos puntos, asegurando que NO se sale del
   // rectangulo de la mesa (clampa el segmento al rectangulo).
   function drawStraightSegment(p0, p1, color, width = 5, dash = [12, 10], tableRect) {
@@ -269,6 +286,7 @@ function drawCalibration(camera) {
   function render(camera) {
     clear();
     drawTableContour();
+    drawDetectedBalls();
     drawTrajectory(camera);
     drawCalibration(camera);
     requestAnimationFrame(() => render(camera));
