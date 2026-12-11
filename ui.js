@@ -3,6 +3,7 @@ const ui = (() => {
   const ballBtns = document.querySelectorAll('.ball-btn');
   const diffBtns = document.querySelectorAll('.diff-btn');
   const btnCalibrate = document.getElementById('btnCalibrate');
+  const btnReset = document.getElementById('btnReset');
   const cornerEls = document.querySelectorAll('.corner');
   const overlay = document.getElementById('overlay');
 
@@ -10,26 +11,76 @@ const ui = (() => {
   let calibrateMode = false;
   let draggingCorner = null;
 
+  // ---------- Reinicio condicional ----------
+  // La mesa (tablero) se reinicia solo al pulsar RESETEAR o al perder el tablero
+  // durante mas de 3 segundos seguidos. No se reinicia al cambiar bola/dificultad.
+  let tableLostSince = null;
+  const TABLE_LOSE_THRESHOLD_MS = 3000;
+
+  function announce(text) {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'es-ES';
+      u.rate = 1;
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  function resetGame() {
+    pool.setCue(null);
+    pool.setTarget(null);
+    pool.setCorners(null);
+    pool.setCalibrating(false);
+    calibrateMode = false;
+    btnCalibrate.classList.remove('active');
+    cornerEls.forEach((c) => c.classList.remove('active'));
+    tableLostSince = null;
+    pool.clear();
+    announce('Juego reiniciado. Coloca la bola blanca y el objetivo.');
+  }
+
+  btnReset.addEventListener('click', () => {
+    resetGame();
+  });
+
+  function tickTableLost() {
+    const hasTable = calibrateMode || pool.getCue() || pool.getTarget();
+    if (hasTable) {
+      tableLostSince = null;
+      return;
+    }
+    if (tableLostSince === null) {
+      tableLostSince = Date.now();
+      return;
+    }
+    if (Date.now() - tableLostSince >= TABLE_LOSE_THRESHOLD_MS) {
+      announce('Tablero perdido. Reiniciando juego.');
+      resetGame();
+    }
+  }
+  setInterval(tickTableLost, 500);
+
   function setActive(group, attr, value) {
     group.forEach((b) => b.classList.toggle('active', b.getAttribute(attr) === value));
   }
 
-  // ---------- Cámara ----------
+  // ---------- Camara ----------
   btnCam.addEventListener('click', async () => {
     if (!cameraActive) {
       try {
         await camera.start();
         cameraActive = true;
-        btnCam.textContent = 'Detener cámara';
+        btnCam.textContent = 'Detener camara';
         btnCam.classList.add('active');
         pool.render(camera);
       } catch (err) {
-        alert('No se pudo iniciar la cámara: ' + err.message);
+        alert('No se pudo iniciar la camara: ' + err.message);
       }
     } else {
       camera.stop();
       cameraActive = false;
-      btnCam.textContent = 'Iniciar cámara';
+      btnCam.textContent = 'Iniciar camara';
       btnCam.classList.remove('active');
       pool.clear();
     }
@@ -51,7 +102,7 @@ const ui = (() => {
     });
   });
 
-  // ---------- Modo calibración ----------
+  // ---------- Modo calibracion ----------
   btnCalibrate.addEventListener('click', () => {
     calibrateMode = !calibrateMode;
     pool.setCalibrating(calibrateMode);
@@ -59,7 +110,6 @@ const ui = (() => {
     cornerEls.forEach((c) => c.classList.toggle('active', calibrateMode));
 
     if (calibrateMode) {
-      // Posiciona las esquinas en los bordes del área de vídeo
       const r = camera.video.getBoundingClientRect();
       const o = overlay.getBoundingClientRect();
       const init = [
