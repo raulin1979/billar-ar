@@ -1,0 +1,154 @@
+const ui = (() => {
+  const btnCam = document.getElementById('btnCam');
+  const ballBtns = document.querySelectorAll('.ball-btn');
+  const diffBtns = document.querySelectorAll('.diff-btn');
+  const btnCalibrate = document.getElementById('btnCalibrate');
+  const cornerEls = document.querySelectorAll('.corner');
+  const overlay = document.getElementById('overlay');
+
+  let cameraActive = false;
+  let calibrateMode = false;
+  let draggingCorner = null;
+
+  function setActive(group, attr, value) {
+    group.forEach((b) => b.classList.toggle('active', b.getAttribute(attr) === value));
+  }
+
+  // ---------- Cámara ----------
+  btnCam.addEventListener('click', async () => {
+    if (!cameraActive) {
+      try {
+        await camera.start();
+        cameraActive = true;
+        btnCam.textContent = 'Detener cámara';
+        btnCam.classList.add('active');
+        pool.render(camera);
+      } catch (err) {
+        alert('No se pudo iniciar la cámara: ' + err.message);
+      }
+    } else {
+      camera.stop();
+      cameraActive = false;
+      btnCam.textContent = 'Iniciar cámara';
+      btnCam.classList.remove('active');
+      pool.clear();
+    }
+  });
+
+  // ---------- Tipo de bola ----------
+  ballBtns.forEach((b) => {
+    b.addEventListener('click', () => {
+      pool.setBallType(b.getAttribute('data-ball'));
+      setActive(ballBtns, 'data-ball', b.getAttribute('data-ball'));
+    });
+  });
+
+  // ---------- Dificultad ----------
+  diffBtns.forEach((b) => {
+    b.addEventListener('click', () => {
+      pool.setDifficulty(b.getAttribute('data-diff'));
+      setActive(diffBtns, 'data-diff', b.getAttribute('data-diff'));
+    });
+  });
+
+  // ---------- Modo calibración ----------
+  btnCalibrate.addEventListener('click', () => {
+    calibrateMode = !calibrateMode;
+    pool.setCalibrating(calibrateMode);
+    btnCalibrate.classList.toggle('active', calibrateMode);
+    cornerEls.forEach((c) => c.classList.toggle('active', calibrateMode));
+
+    if (calibrateMode) {
+      // Posiciona las esquinas en los bordes del área de vídeo
+      const r = camera.video.getBoundingClientRect();
+      const o = overlay.getBoundingClientRect();
+      const init = [
+        { x: r.left - o.left, y: r.top - o.top },
+        { x: r.right - o.left, y: r.top - o.top },
+        { x: r.right - o.left, y: r.bottom - o.top },
+        { x: r.left - o.left, y: r.bottom - o.top }
+      ];
+      pool.setCorners(init);
+      init.forEach((p, i) => {
+        cornerEls[i].style.left = (p.x - 18) + 'px';
+        cornerEls[i].style.top = (p.y - 18) + 'px';
+      });
+    } else {
+      pool.setCorners(null);
+    }
+  });
+
+  // Sincroniza las posiciones del DOM en pool (fuente de verdad)
+  function syncCornersFromDOM() {
+    const cur = [];
+    cornerEls.forEach((c) => {
+      cur.push({ x: parseFloat(c.style.left) + 18, y: parseFloat(c.style.top) + 18 });
+    });
+    pool.setCorners(cur);
+  }
+
+  // ---------- Arrastre de esquinas ----------
+  function startDrag(index) {
+    if (!calibrateMode) return;
+    draggingCorner = index;
+    cornerEls[index].classList.add('dragging');
+  }
+  function endDrag() {
+    if (draggingCorner === null) return;
+    cornerEls[draggingCorner].classList.remove('dragging');
+    syncCornersFromDOM();
+    draggingCorner = null;
+  }
+  function moveTo(index, clientX, clientY) {
+    const o = overlay.getBoundingClientRect();
+    const x = clientX - o.left;
+    const y = clientY - o.top;
+    const c = cornerEls[index];
+    c.style.left = (x - 18) + 'px';
+    c.style.top = (y - 18) + 'px';
+    syncCornersFromDOM();
+  }
+
+  cornerEls.forEach((c, i) => {
+    c.addEventListener('mousedown', (e) => { startDrag(i); });
+    c.addEventListener('touchstart', (e) => { e.preventDefault(); startDrag(i); }, { passive: false });
+  });
+  overlay.addEventListener('mouseup', endDrag);
+  overlay.addEventListener('touchend', (e) => { e.preventDefault(); endDrag(); });
+  overlay.addEventListener('touchcancel', (e) => { e.preventDefault(); endDrag(); });
+  overlay.addEventListener('mousemove', (e) => { if (draggingCorner !== null) moveTo(draggingCorner, e.clientX, e.clientY); });
+  overlay.addEventListener('touchmove', (e) => {
+    if (draggingCorner === null) return;
+    e.preventDefault();
+    moveTo(draggingCorner, e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+  }, { passive: false });
+
+  // ---------- Toque en la mesa: coloca blanca y objetivo ----------
+  function placePoint(clientX, clientY) {
+    if (calibrateMode || draggingCorner !== null) return;
+    const videoPt = camera.screenToVideo(clientX, clientY);
+    if (!videoPt) return;
+    const screenPt = camera.videoToScreen(videoPt.x, videoPt.y);
+    if (!screenPt) return;
+
+    const cue = pool.getCue();
+    const target = pool.getTarget();
+    if (!cue) {
+      pool.setCue(screenPt);
+    } else if (!target) {
+      pool.setTarget(screenPt);
+    } else {
+      pool.setCue(screenPt);
+      pool.setTarget(null);
+    }
+  }
+
+  overlay.addEventListener('mousedown', (e) => placePoint(e.clientX, e.clientY));
+  overlay.addEventListener('touchstart', (e) => {
+    if (calibrateMode || draggingCorner !== null) return;
+    e.preventDefault();
+    placePoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+  }, { passive: false });
+
+  return {};
+})();
