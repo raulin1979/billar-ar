@@ -19,6 +19,8 @@ const pool = (() => {
 
   const BALL_R = 14;
 
+  let renderFrameId = null;
+
   // Plano cenital normalizado (0..1 en ambos ejes, proporcion 2:1).
   const TABLE_W = 1000;
   const TABLE_H = 500;
@@ -297,7 +299,15 @@ const pool = (() => {
     drawTableContour();
     drawDetectedBalls();
     drawTrajectory(camera);
-    requestAnimationFrame(() => render(camera));
+    renderFrameId = requestAnimationFrame(() => render(camera));
+  }
+
+  function stopRender() {
+    if (renderFrameId) {
+      cancelAnimationFrame(renderFrameId);
+      renderFrameId = null;
+    }
+    clear();
   }
 
   return {
@@ -311,6 +321,7 @@ const pool = (() => {
     setDetectedBalls(balls) { detectedBalls = balls; },
     getDetectedBalls() { return detectedBalls; },
     render,
+    stopRender,
     getTablePoly,
     getTableRect,
     getTablePockets,

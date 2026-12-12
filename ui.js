@@ -156,6 +156,7 @@ const ui = (() => {
     if (cameraActive) {
       stopVision();
       camera.stop();
+      pool.stopRender();
       pool.clear();
       cameraActive = false;
       setCameraIcon(false);

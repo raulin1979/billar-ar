@@ -206,6 +206,7 @@ const vision = (() => {
         visited[rowOff + x] = 1;
         let px = 0, py = 0, count = 0;
         let minX = x, maxX = x, minY = y, maxY = y;
+        let sumR = 0, sumG = 0, sumB = 0;
         let whiteCount = 0, darkCount = 0;
 
         while (stack.length > 0) {
@@ -222,8 +223,11 @@ const vision = (() => {
           const r = data[i];
           const g = data[i + 1];
           const b = data[i + 2];
-          if (r > 185 && g > 185 && b > 185) whiteCount++;
-          if (r < 80 && g < 80 && b < 80) darkCount++;
+          sumR += r; sumG += g; sumB += b;
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          if (lum > 185 && sat < 45) whiteCount++;
+          if (lum < 75) darkCount++;
 
           const ny = p.y;
           if (p.x - 1 >= 0 && !visited[ny * width + p.x - 1] && isBallPixel(p.x - 1, ny)) { visited[ny * width + p.x - 1] = 1; stack.push({ x: p.x - 1, y: ny }); }
@@ -249,19 +253,40 @@ const vision = (() => {
         if (aspect < 0.7 || aspect > 1.4) continue;
         if (count < Math.PI * r * r * 0.3) continue;
 
+        const avgR = sumR / count;
+        const avgG = sumG / count;
+        const avgB = sumB / count;
+        const avgLum = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+        const avgSat = Math.max(avgR, avgG, avgB) - Math.min(avgR, avgG, avgB);
         const whitePct = whiteCount / count;
-        const darkPct = darkCount / count;
-        let tipo = 'solid';
-        if (darkPct > 0.60) tipo = 'eight';
-        else if (whitePct > 0.70) tipo = 'cue';
-        else if (whitePct > 0.22 && whitePct < 0.70) tipo = 'striped';
-        else tipo = 'solid';
 
-        blobs.push({ x: cx, y: cy, r, tipo, score: count });
+        let tipo = 'solid';
+        if (avgLum < 75) {
+          tipo = 'eight';
+        } else if (avgLum > 175 && avgSat < 45) {
+          tipo = 'cue';
+        } else if (whitePct > 0.18) {
+          tipo = 'striped';
+        } else {
+          tipo = 'solid';
+        }
+
+        blobs.push({ x: cx, y: cy, r, tipo, score: count, _lum: avgLum, _sat: avgSat, _whitePct: whitePct });
       }
     }
 
-    return blobs;
+    // Si varias bolas califican como blanca (cue), quedarse con la de mayor lum / menor sat.
+    const cues = blobs.filter(b => b.tipo === 'cue');
+    if (cues.length > 1) {
+      cues.sort((a, b) => (b._lum - a._lum) || (a._sat - b._sat));
+      for (let k = 1; k < cues.length; k++) {
+        const loser = cues[k];
+        loser.tipo = loser._whitePct > 0.18 ? 'striped' : 'solid';
+      }
+    }
+
+    // Limpiar campos internos antes de devolver.
+    return blobs.map(({ _lum, _sat, _whitePct, ...rest }) => rest);
   }
 
   // ---------- Suavizado EMA y bloqueo de esquinas ----------
