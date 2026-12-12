@@ -19,6 +19,10 @@ const pool = (() => {
 
   const BALL_R = 14;
 
+  // Plano cenital normalizado (0..1 en ambos ejes, proporcion 2:1).
+  const TABLE_W = 1000;
+  const TABLE_H = 500;
+
   // ---------- Dibujo ----------
   function clear() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -93,7 +97,9 @@ const pool = (() => {
     ctx.stroke();
   }
 
-  // ---------- Calibración / reprojección (bilineal inversa) ----------
+  // ---------- Calibración / reprojección ----------
+  // Bilineal inversa: pantalla (sx,sy) -> coordenadas normalizadas (u,v) en [0,1]x[0,1]
+  // del plano cenital. Usa el mismo orden de esquinas que tableToScreen para ser consistente.
   function bilinearInverse(px, py, corners) {
     const c00 = corners[0], c10 = corners[1], c01 = corners[2], c11 = corners[3];
     let u = 0.5, v = 0.5;
@@ -118,17 +124,40 @@ const pool = (() => {
     return { u: Math.max(0, Math.min(1, u)), v: Math.max(0, Math.min(1, v)) };
   }
 
-  // ---------- Troneras ----------
-  // 6 troneras sobre los bordes del polígono: 4 esquinas + punto medio de cada lado largo.
-  function getPockets(tablePoly) {
-    if (!tablePoly || tablePoly.length !== 4) return [];
-    const [tl, tr, br, bl] = tablePoly;
-    const midTop = { x: (tl.x + tr.x) / 2, y: (tl.y + tr.y) / 2 };
-    const midBot = { x: (bl.x + br.x) / 2, y: (bl.y + br.y) / 2 };
-    return [tl, tr, br, bl, midTop, midBot];
+  // Bilineal directa: coordenadas normalizadas (u,v) del plano cenital -> pantalla.
+  // Usa el mismo orden de esquinas que bilinearInverse (c00=TL, c10=TR, c01=BR, c11=BL).
+  function tableToScreen(ux, uy, corners) {
+    const c00 = corners[0], c10 = corners[1], c01 = corners[2], c11 = corners[3];
+    const a = (1 - ux) * (1 - uy);
+    const b = ux * (1 - uy);
+    const c = (1 - ux) * uy;
+    const d = ux * uy;
+    return {
+      x: a * c00.x + b * c10.x + c * c01.x + d * c11.x,
+      y: a * c00.y + b * c10.y + c * c01.y + d * c11.y
+    };
   }
 
-  // ---------- Geometría ----------
+  // Convierte un punto de pantalla a coordenadas del plano cenital (pixeles 0..TABLE_W, 0..TABLE_H).
+  function screenToTable(sx, sy, corners) {
+    const uv = bilinearInverse(sx, sy, corners);
+    return { x: uv.u * TABLE_W, y: uv.v * TABLE_H };
+  }
+
+  // ---------- Troneras en el plano cenital ----------
+  // 6 troneras en coordenadas normalizadas del plano: 4 esquinas + punto medio de cada lado largo.
+  function getTablePockets() {
+    return [
+      { u: 0, v: 0 },      // TL
+      { u: 1, v: 0 },      // TR
+      { u: 1, v: 1 },      // BR
+      { u: 0, v: 1 },      // BL
+      { u: 0.5, v: 0 },    // medio lado superior
+      { u: 0.5, v: 1 }     // medio lado inferior
+    ];
+  }
+
+  // ---------- Geometria ----------
   function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
   function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y }; }
   function add(a, b) { return { x: a.x + b.x, y: a.y + b.y }; }
@@ -136,10 +165,10 @@ const pool = (() => {
   function norm(v) { const d = Math.hypot(v.x, v.y) || 1; return { x: v.x / d, y: v.y / d }; }
 
   // Punto de impacto (bola fantasma): centro de la blanca en el momento de golpear
-  // a la bola objetivo para enviarla hacia la tronera.
+  // a la bola objetivo para enviarla hacia la tronera. Calculado en el plano cenital.
   function ghostBall(targetP, pocketP) {
     const dir = norm(sub(targetP, pocketP));
-    return add(targetP, scale(dir, BALL_R * 2));
+    return add(targetP, scale(dir, (BALL_R * 2) / Math.min(TABLE_W, TABLE_H) * TABLE_W));
   }
 
   function angleBetween(a, b) {
@@ -151,6 +180,47 @@ const pool = (() => {
   }
 
   // ---------- Cálculo de tiro ----------
+  // Calcula el mejor tiro en el plano cenital (2:1) y reproyecta los puntos a pantalla.
+  function computeBestShot(camera) {
+    if (!cue || !target || !calibCorners || calibCorners.length !== 4) return null;
+
+    // Convertir cue y target de pantalla a plano cenital.
+    const cueT = screenToTable(cue.x, cue.y, calibCorners);
+    const targetT = screenToTable(target.x, target.y, calibCorners);
+
+    const pockets = getTablePockets();
+    const results = [];
+
+    for (const pocket of pockets) {
+      const pocketP = { x: pocket.u * TABLE_W, y: pocket.v * TABLE_H };
+      const ghost = ghostBall(targetT, pocketP);
+
+      const cueToGhost = dist(cueT, ghost);
+      const targetToPocket = dist(targetT, pocketP);
+      const cutAngle = angleBetween(sub(ghost, targetT), sub(pocketP, targetT));
+
+      let score = 0;
+      score += cutAngle / Math.PI * 40;            // 0-40 por ángulo de corte
+      score += Math.min(cueToGhost + targetToPocket, 1000) / 1000 * 30; // 0-30 por distancia
+      score += 30; // base de dificultad
+      score = Math.min(100, Math.max(0, score));
+
+      // Reproyectar a pantalla para dibujar.
+      const ghostS = tableToScreen(ghost.x / TABLE_W, ghost.y / TABLE_H, calibCorners);
+      const pocketS = tableToScreen(pocket.u, pocket.v, calibCorners);
+      const cueS = tableToScreen(cueT.x / TABLE_W, cueT.y / TABLE_H, calibCorners);
+      const targetS = tableToScreen(targetT.x / TABLE_W, targetT.y / TABLE_H, calibCorners);
+
+      results.push({
+        cue: cueS, ghost: ghostS, target: targetS, pocket: pocketS, score,
+        cutAngle, distTotal: cueToGhost + targetToPocket
+      });
+    }
+
+    results.sort((a, b) => a.score - b.score);
+    return results.slice(0, 3);
+  }
+
   function getTablePoly(camera) {
     if (calibCorners && calibCorners.length === 4) {
       return calibCorners;
@@ -172,34 +242,6 @@ const pool = (() => {
     return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
   }
 
-  // Calcula el mejor tiro para la bola objetivo hacia las 6 troneras.
-  // Devuelve los 3 mejores tiros ordenados por dificultad (score 0-100).
-  function computeBestShot(camera) {
-    if (!cue || !target) return null;
-    const tablePoly = getTablePoly(camera);
-    const tableRect = getTableRect(tablePoly);
-    const pockets = getPockets(tablePoly);
-    const results = [];
-
-    for (const pocket of pockets) {
-      const ghost = ghostBall(target, pocket);
-      const cueToGhost = dist(cue, ghost);
-      const targetToPocket = dist(target, pocket);
-      const cutAngle = angleBetween(sub(ghost, target), sub(pocket, target));
-      let score = 0;
-      score += cutAngle / Math.PI * 40;            // 0-40 por ángulo de corte
-      score += Math.min(cueToGhost + targetToPocket, 1000) / 1000 * 30; // 0-30 por distancia
-      score += 30; // base de dificultad
-      score = Math.min(100, Math.max(0, score));
-
-      results.push({ cue, ghost, target, pocket, score,
-        cutAngle, distTotal: cueToGhost + targetToPocket });
-    }
-
-    results.sort((a, b) => a.score - b.score);
-    return results.slice(0, 3);
-  }
-
   // ---------- Renderizado ----------
   function drawTableContour() {
     if (!calibCorners || calibCorners.length !== 4) return;
@@ -216,10 +258,11 @@ const pool = (() => {
 
   function drawTrajectory(camera) {
     if (!cue || !target) return;
-    const tablePoly = getTablePoly(camera);
-    const tableRect = getTableRect(tablePoly);
     const shots = computeBestShot(camera);
     if (!shots || shots.length === 0) return;
+
+    const tablePoly = getTablePoly(camera);
+    const tableRect = getTableRect(tablePoly);
 
     const best = shots[0];
 
@@ -263,9 +306,11 @@ const pool = (() => {
     render,
     getTablePoly,
     getTableRect,
-    getPockets,
+    getTablePockets,
     computeBestShot,
     ghostBall,
-    clear
+    clear,
+    screenToTable,
+    tableToScreen
   };
 })();

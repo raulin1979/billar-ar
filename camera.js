@@ -84,13 +84,25 @@ const camera = (() => {
   }
 
   // Ejecuta detección de tapete y bolas en el frame actual (lógica CV en vision.js).
-  function processFrameNow(videoEl) {
-    const result = vision.processFrame(videoEl);
-    lastTableCorners = result.corners;
-    lastDetectedBalls = result.balls || [];
+  // Las coordenadas vienen en espacio de vídeo nativo y se convierten a pantalla (overlay).
+  async function processFrameNow(videoEl) {
+    const result = await vision.processFrame(videoEl);
+    // Esquinas de video -> pantalla.
+    const corners = (result.corners || []).map((p) => camera.videoToScreen(p.x, p.y));
+    // Bolas de video -> pantalla, con radio escalado al rectangulo visible del vídeo.
+    const disp = getVideoDisplayRect();
+    const sx = disp.w / videoWidth;
+    const sy = disp.h / videoHeight;
+    const balls = (result.balls || []).map((b) => {
+      const s = camera.videoToScreen(b.x, b.y);
+      const radio = b.radio * Math.min(sx, sy);
+      return { id: b.id, tipo: b.tipo, x: s.x, y: s.y, radio };
+    });
+    lastTableCorners = corners;
+    lastDetectedBalls = balls;
     lastGreenPct = result.greenPct || 0;
     tableDetectedAnnounced = result.announced === true;
-    return { corners: lastTableCorners, balls: lastDetectedBalls, announced: tableDetectedAnnounced };
+    return { corners, balls, announced: tableDetectedAnnounced };
   }
 
   function resetDetection() {

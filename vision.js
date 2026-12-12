@@ -26,6 +26,10 @@ const vision = (() => {
 
   const MAX_PROC_W = 640; // cap de ancho para el procesamiento CV (rendimiento movil)
 
+  // Bloqueo temporal de esquinas tras detectar establemente el tapete.
+  let stableFrames = 0;
+  let cornersLocked = false;
+
   async function ensureOpenCV() {
     if (ready) return true;
     if (loadPromise) { await loadPromise; return ready; }
@@ -164,15 +168,20 @@ const vision = (() => {
         corners = getFourCorners(contours.get(bestIdx));
       }
     } finally {
-      releaseM(blurred, hsv, mask, morph, contours, hierarchy);
+      releaseM(blurred, hsv, mask, morph, contours, hierarchy, kernel);
     }
     return { corners, greenPct };
   }
 
   // Suavizado EMA de esquinas entre frames (mismo orden de indices).
+  // Una vez detectado el tapete de forma estable durante 10 frames seguidos,
+  // se bloquean smoothedCorners hasta que se llame a resetTracking().
   function smoothCorners(corners) {
+    if (cornersLocked) return smoothedCorners.map((p) => ({ x: p.x, y: p.y }));
     if (!smoothedCorners) {
       smoothedCorners = corners.map((p) => ({ x: p.x, y: p.y }));
+      stableFrames = 1;
+      if (stableFrames >= 10) cornersLocked = true;
       return smoothedCorners.map((p) => ({ x: p.x, y: p.y }));
     }
     const out = [];
@@ -183,6 +192,8 @@ const vision = (() => {
       });
     }
     smoothedCorners = out;
+    stableFrames++;
+    if (!cornersLocked && stableFrames >= 10) cornersLocked = true;
     return out.map((p) => ({ x: p.x, y: p.y }));
   }
 
@@ -263,9 +274,8 @@ const vision = (() => {
       cv.medianBlur(gray, blurred, 3);
       cv.HoughCircles(blurred, circles, cv.HOUGH_GRADIENT, 1.5, 30, 100, 30, 12, 45);
 
-      const meanTapete = cv.mean(gray); // Scalar, felt domina el plano cenital
-      const tapeteGray = meanTapete.val[0];
-      meanTapete.delete();
+      const meanTapete = cv.mean(gray); // devuelve array JS [val0,val1,val2,val3] (no cv.Scalar)
+      const tapeteGray = meanTapete[0];
 
       const n = circles.rows;
       const candidates = [];
@@ -356,6 +366,8 @@ const vision = (() => {
     tracked = [];
     nextTrackId = 0;
     smoothedCorners = null;
+    cornersLocked = false;
+    stableFrames = 0;
     tableDetectedAnnounced = false;
   }
 
@@ -379,6 +391,7 @@ const vision = (() => {
     let balls = [];
     let greenPct = 0;
     let announced = false;
+    const invScale = 1 / scale;
 
     try {
       const det = detectTableCorners(src);
@@ -401,8 +414,7 @@ const vision = (() => {
             cv.warpPerspective(src, warped, H, new cv.Size(TOP_W, TOP_H));
             const topBalls = detectBallsTopDown(warped, Hinv);
             const tracked = trackBalls(topBalls);
-            // Mapea bolas del espacio cenital -> proc -> video -> pantalla.
-            const invScale = 1 / scale;
+            // Mapea bolas del espacio cenital -> proc -> video (resolucion nativa).
             balls = tracked.map((b) => {
               const procPt = mapTopDownToProc(Hinv, b.x, b.y);
               const vx = procPt.x * invScale;
@@ -412,6 +424,9 @@ const vision = (() => {
             });
           } finally { warped.delete(); H.delete(); }
         } finally { if (Hinv) Hinv.delete(); }
+
+        // Devuelve las esquinas en resolucion nativa del video (proc * invScale).
+        corners = smoothed.map((p) => ({ x: p.x * invScale, y: p.y * invScale }));
       } else {
         // Se perdio el tapete: no reseteamos announced inmediatamente para evitar
         // parpadeo de voz, pero dejamos de actualizar esquinas.

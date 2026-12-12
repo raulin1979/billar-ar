@@ -88,7 +88,7 @@ const ui = (() => {
     const cameraEl = camera.video;
     let frame = { corners: null, balls: [], announced: false };
     try {
-      frame = camera.processFrameNow(cameraEl);
+      frame = await camera.processFrameNow(cameraEl);
     } catch (err) {
       console.error('Vision frame error:', err);
     }
@@ -128,8 +128,9 @@ const ui = (() => {
     if (!targetBall) targetBall = others[0];
     if (!targetBall && eightBall) targetBall = eightBall;
 
-    if (!pool.getCue() && cueBall) pool.setCue({ x: cueBall.x, y: cueBall.y });
-    if (!pool.getTarget() && targetBall) pool.setTarget({ x: targetBall.x, y: targetBall.y });
+    // Actualiza posiciones continuamente (no solo la primera vez).
+    pool.setCue(cueBall ? { x: cueBall.x, y: cueBall.y } : null);
+    pool.setTarget(targetBall ? { x: targetBall.x, y: targetBall.y } : null);
 
     visionFrameId = requestAnimationFrame(visionLoop);
   }
