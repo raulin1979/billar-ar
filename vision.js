@@ -5,13 +5,15 @@ const vision = (() => {
   const GRID_GREEN_PCT = 0.25;
 
   // Clasificación de tapete verde/turquesa en RGB nativo.
+  // Captura tanto el verde oscuro de los bordes como el turquesa claro bajo el foco central,
+  // incluso con reflejos de iluminación central.
   function isTapete(r, g, b) {
-    return g > r * 1.15 && g > 50;
+    return g > r * 1.12 && g > 45;
   }
 
   // Suavizado EMA de esquinas y bloqueo tras N frames estables.
   const EMA_ALPHA = 0.35;
-  const LOCK_FRAMES = 12;
+  const LOCK_FRAMES = 10;
   let smoothedCorners = null;
   let stableFrames = 0;
   let cornersLocked = false;
@@ -68,7 +70,8 @@ const vision = (() => {
     return true;
   }
 
-  // Ordenar 4 puntos como [TL, TR, BR, BL] (independiente de orientación vertical/horizontal).
+  // Ordenar 4 puntos como [TL, TR, BR, BL].
+  // TL = min(x+y), BR = max(x+y), TR = max(x-y), BL = min(x-y).
   function orderCorners(pts) {
     const bySum = pts.slice().sort((a, b) => (a.x + a.y) - (b.x + b.y));
     const tl = bySum[0];
@@ -100,13 +103,14 @@ const vision = (() => {
         const b = data[i + 2];
         const gi = gy * cols + Math.floor(x / GRID);
         gridTotal[gi]++;
-        if (g > r * 1.15 && g > 50) {
+        if (isTapete(r, g, b)) {
           greenCount++;
           gridGreen[gi]++;
         }
       }
     }
 
+    // Porcentaje real de píxeles verdes sobre el total (top banner muestra el % real).
     const greenPct = total > 0 ? greenCount / total : 0;
 
     // Centros de celdas "verdes" como candidatos de esquina (filtra reflejos aislados).
@@ -142,7 +146,7 @@ const vision = (() => {
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
-      if (g > r * 1.15 && g > 50) return false; // es tapete
+      if (isTapete(r, g, b)) return false; // es tapete, no bola
       if (!pointInQuad({ x, y }, shrunken)) return false;
       return true;
     }
@@ -175,8 +179,8 @@ const vision = (() => {
           const r = data[i];
           const g = data[i + 1];
           const b = data[i + 2];
-          if (r > 190 && g > 190 && b > 190) whiteCount++;
-          if (r < 75 && g < 75 && b < 75) darkCount++;
+          if (r > 185 && g > 185 && b > 185) whiteCount++;
+          if (r < 80 && g < 80 && b < 80) darkCount++;
 
           const ny = p.y;
           if (p.x - 1 >= 0 && !visited[ny * width + p.x - 1] && isBallPixel(p.x - 1, ny)) { visited[ny * width + p.x - 1] = 1; stack.push({ x: p.x - 1, y: ny }); }
@@ -199,9 +203,9 @@ const vision = (() => {
         const whitePct = whiteCount / count;
         const darkPct = darkCount / count;
         let tipo = 'solid';
-        if (darkPct > 0.5) tipo = 'eight';
-        else if (whitePct > 0.8) tipo = 'cue';
-        else if (whitePct > 0.25 && whitePct < 0.65) tipo = 'striped';
+        if (darkPct > 0.60) tipo = 'eight';
+        else if (whitePct > 0.70) tipo = 'cue';
+        else if (whitePct > 0.22 && whitePct < 0.70) tipo = 'striped';
         else tipo = 'solid';
 
         blobs.push({ x: cx, y: cy, r, tipo, score: count });

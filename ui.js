@@ -113,20 +113,19 @@ const ui = (() => {
     // Anuncio de voz una sola vez al detectar el tapete.
     if (frame.announced) announce('Tapete detectado');
 
-    // Elige la bola blanca y la bola objetivo segun el tipo seleccionado.
+    // Elige la bola blanca y la bola objetivo según el tipo seleccionado.
     // La bola 8 es siempre el objetivo final.
     const balls = frame.balls || [];
     const cueBall = balls.find((b) => b.tipo === 'cue');
-    const others = balls.filter((b) => b.tipo !== 'cue' && b.tipo !== 'eight');
     const eightBall = balls.find((b) => b.tipo === 'eight');
+    const groupBalls = balls.filter((b) => (ballType === 'striped' ? b.tipo === 'striped' : b.tipo === 'solid'));
 
+    // Bola objetivo: la más cercana a la blanca del grupo activo; si no queda ninguna del grupo, la 8.
     let targetBall = null;
-    if (ballType === 'striped') {
-      targetBall = balls.find((b) => b.tipo === 'striped') || others.find((b) => b.tipo === 'striped');
-    } else {
-      targetBall = balls.find((b) => b.tipo === 'solid') || others.find((b) => b.tipo === 'solid');
+    if (cueBall && groupBalls.length > 0) {
+      groupBalls.sort((a, b) => Math.hypot(a.x - cueBall.x, a.y - cueBall.y) - Math.hypot(b.x - cueBall.x, b.y - cueBall.y));
+      targetBall = groupBalls[0];
     }
-    if (!targetBall) targetBall = others[0];
     if (!targetBall && eightBall) targetBall = eightBall;
 
     // Actualiza posiciones continuamente (no solo la primera vez).
