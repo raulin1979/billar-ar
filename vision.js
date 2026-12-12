@@ -52,6 +52,23 @@ const vision = (() => {
     return quad.map(p => ({ x: cx + (p.x - cx) * factor, y: cy + (p.y - cy) * factor }));
   }
 
+  // Devuelve true si (cx, cy) está cerca de algún hueco (4 esquinas + puntos medios de los 4 lados),
+  // en espacio de proc, para ignorar detecciones de bolas que en realidad son huecos.
+  function isNearPocket(cx, cy, quad) {
+    const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const pockets = [
+      quad[0], quad[1], quad[2], quad[3], // TL, TR, BR, BL
+      mid(quad[0], quad[1]), // lado superior
+      mid(quad[2], quad[3]), // lado inferior
+      mid(quad[0], quad[3]), // lado izquierdo
+      mid(quad[1], quad[2])  // lado derecho
+    ];
+    for (const p of pockets) {
+      if (Math.hypot(cx - p.x, cy - p.y) < 25) return true;
+    }
+    return false;
+  }
+
   // Test punto dentro de polígono convexo (mismo lado de cada arista).
   function pointInQuad(p, quad) {
     let sign = 0;
@@ -178,7 +195,7 @@ const vision = (() => {
   // ---------- Detección y clasificación de bolas ----------
   function detectBalls(imageData, quad) {
     const { data, width, height } = imageData;
-    const shrunken = shrinkQuad(quad, 0.96); // 4% de margen interior para no confundir huecos negros con bola 8
+    const shrunken = shrinkQuad(quad, 0.92); // 8% de margen interior para no confundir huecos negros con bola 8
     const visited = new Uint8Array(width * height);
 
     function isBallPixel(x, y) {
@@ -238,6 +255,8 @@ const vision = (() => {
 
         const cx = px / count;
         const cy = py / count;
+        // Descartar blobs cuyo centro cae en un hueco (esquina o punto medio de lado).
+        if (isNearPocket(cx, cy, quad)) continue;
         const w = maxX - minX + 1;
         const h = maxY - minY + 1;
         const r = Math.max(w, h) / 2;
@@ -265,7 +284,7 @@ const vision = (() => {
           tipo = 'eight';
         } else if (avgLum > 175 && avgSat < 45) {
           tipo = 'cue';
-        } else if (whitePct > 0.18) {
+        } else if (whitePct > 0.32) {
           tipo = 'striped';
         } else {
           tipo = 'solid';
@@ -281,7 +300,7 @@ const vision = (() => {
       cues.sort((a, b) => (b._lum - a._lum) || (a._sat - b._sat));
       for (let k = 1; k < cues.length; k++) {
         const loser = cues[k];
-        loser.tipo = loser._whitePct > 0.18 ? 'striped' : 'solid';
+        loser.tipo = loser._whitePct > 0.32 ? 'striped' : 'solid';
       }
     }
 

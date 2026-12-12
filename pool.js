@@ -30,6 +30,30 @@ const pool = (() => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
+  // Rectángulo de visualización del video en coordenadas del overlay (stage).
+  // Espeja camera.getVideoDisplayRect (no expuesto) sin tocar camera.js.
+  function getVideoDisplayRect() {
+    const video = camera.video;
+    const stage = document.querySelector('.stage');
+    const sw = stage ? stage.clientWidth : canvas.width;
+    const sh = stage ? stage.clientHeight : canvas.height;
+    const ar = (video && video.videoWidth) ? video.videoWidth / video.videoHeight : 1;
+    const sar = sw / sh;
+    let w, h, x, y;
+    if (ar > sar) {
+      h = sh;
+      w = sh * ar;
+      x = (sw - w) / 2;
+      y = 0;
+    } else {
+      w = sw;
+      h = sw / ar;
+      x = 0;
+      y = (sh - h) / 2;
+    }
+    return { x, y, w, h };
+  }
+
   function drawCircle(p, r, color, filled = true) {
     if (!p) return;
     ctx.beginPath();
@@ -296,6 +320,10 @@ const pool = (() => {
 
   function render(camera) {
     clear();
+    if (camera.video && camera.video.readyState >= 2) {
+      const disp = getVideoDisplayRect();
+      ctx.drawImage(camera.video, disp.x, disp.y, disp.w, disp.h);
+    }
     drawTableContour();
     drawDetectedBalls();
     drawTrajectory(camera);
