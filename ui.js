@@ -58,7 +58,6 @@ const ui = (() => {
       cameraActive = true;
       startOverlay.style.display = 'none';
       app.style.display = 'flex';
-      pool.render(camera);
       await startVision();
       setCameraIcon(true);
     } catch (err) {
@@ -131,6 +130,7 @@ const ui = (() => {
     // Actualiza posiciones continuamente (no solo la primera vez).
     pool.setCue(cueBall ? { x: cueBall.x, y: cueBall.y } : null);
     pool.setTarget(targetBall ? { x: targetBall.x, y: targetBall.y } : null);
+    pool.drawFrame(camera);
 
     visionFrameId = requestAnimationFrame(visionLoop);
   }

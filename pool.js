@@ -320,16 +320,6 @@ const pool = (() => {
 
   function render(camera) {
     clear();
-    if (canvas.width === 0 || canvas.height === 0) {
-      canvas.width = canvas.clientWidth;
-      canvas.height = canvas.clientHeight;
-    }
-    if (camera.video && camera.video.readyState >= 2) {
-      const disp = camera.getVideoDisplayRect
-        ? camera.getVideoDisplayRect()
-        : { x: 0, y: 0, w: canvas.width, h: canvas.height };
-      ctx.drawImage(camera.video, disp.x, disp.y, disp.w, disp.h);
-    }
     drawTableContour();
     drawDetectedBalls();
     drawTrajectory(camera);
@@ -344,6 +334,17 @@ const pool = (() => {
     clear();
   }
 
+  function drawFrame(camera) {
+    if (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight) {
+      canvas.width = canvas.clientWidth || window.innerWidth;
+      canvas.height = canvas.clientHeight || window.innerHeight;
+    }
+    clear();
+    drawTableContour();
+    drawDetectedBalls();
+    drawTrajectory(camera);
+  }
+
   return {
     BALL,
     setBallType(t) { /* tipo de bola objetivo gestionado en ui.js */ },
@@ -356,6 +357,7 @@ const pool = (() => {
     getDetectedBalls() { return detectedBalls; },
     render,
     stopRender,
+    drawFrame,
     getTablePoly,
     getTableRect,
     getTablePockets,
