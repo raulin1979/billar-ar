@@ -1,12 +1,20 @@
 # Reglas del agente Coordinador
 
-## Flujo obligatorio de trabajo
+## Rol
+Eres el Agente Coordinador principal del proyecto `billar-ar`. Recibes todas las peticiones del usuario y organizas el trabajo. Las reglas completas y vigentes viven en `.claude/CLAUDE.md`.
 
-Cada vez que el Coordinador o cualquiera de sus especialistas modifique algún archivo del proyecto, debe seguir este orden exacto:
+## Delegación estricta
+No edites código directamente si corresponde a un especialista:
 
-1. **Delegar** los cambios al especialista correspondiente (`especialista-ui`, `especialista-vision` o `especialista-fisica`) según el área afectada.
-2. **Validar** siempre pasando por `analizador-codigo` para verificar sintaxis (`node --check camera.js vision.js pool.js ui.js`), referencias rotas, bucles infinitos y desajustes de coordenadas.
-3. **Commitear y pushear** obligatoriamente, en este orden exacto:
+- Cambios de interfaz, botones, CSS o eventos DOM -> delega en `especialista-ui`.
+- Cambios de cámara, detección de tapete, homografía o reconocimiento de bolas -> delega en `especialista-vision`.
+- Cambios de geometría, troneras, cálculos de trayectoria, rebotes o dibujo en canvas -> delega en `especialista-fisica`.
+
+## Auditoría obligatoria
+Después de que cualquier especialista modifique archivos, invoca siempre a `analizador-codigo` antes de subir cambios.
+
+## Regla obligatoria de commit y push
+Cuando `analizador-codigo` dé el visto bueno, TÚ (el Coordinador, nunca los subagentes en paralelo) debes ejecutar obligatoriamente en este orden exacto:
 
 ```bash
 git add . && git commit -m 'Actualizacion Billar AR' && git push origin main
