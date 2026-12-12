@@ -144,18 +144,35 @@ const pool = (() => {
     return { x: uv.u * TABLE_W, y: uv.v * TABLE_H };
   }
 
-  // ---------- Troneras en el plano cenital ----------
-  // 6 troneras en coordenadas normalizadas del plano: 4 esquinas + punto medio de cada lado largo.
-  function getTablePockets() {
-    return [
-      { u: 0, v: 0 },      // TL
-      { u: 1, v: 0 },      // TR
-      { u: 1, v: 1 },      // BR
-      { u: 0, v: 1 },      // BL
-      { u: 0.5, v: 0 },    // medio lado superior
-      { u: 0.5, v: 1 }     // medio lado inferior
+  // ---------- Troneras en espacio de pantalla ----------
+  // 6 troneras: 4 esquinas + punto medio de los 2 lados largos del polígono.
+  function getTablePockets(corners) {
+    const c = corners || calibCorners;
+    if (!c || c.length !== 4) return [];
+    const [tl, tr, br, bl] = c;
+    const lenTop = dist(tr, tl);   // lado superior
+    const lenBot = dist(bl, br);   // lado inferior
+    const lenLeft = dist(bl, tl);  // lado izquierdo
+    const lenRight = dist(tr, br); // lado derecho
+    const pockets = [
+      { x: tl.x, y: tl.y }, // TL
+      { x: tr.x, y: tr.y }, // TR
+      { x: br.x, y: br.y }, // BR
+      { x: bl.x, y: bl.y }  // BL
     ];
+    if (lenTop + lenBot >= lenLeft + lenRight) {
+      // Los lados largos son arriba/abajo: troneras centrales en ellos.
+      pockets.push(midpoint(tl, tr));
+      pockets.push(midpoint(bl, br));
+    } else {
+      // Los lados largos son izquierda/derecha: troneras centrales en ellos.
+      pockets.push(midpoint(tl, bl));
+      pockets.push(midpoint(tr, br));
+    }
+    return pockets;
   }
+
+  function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 
   // ---------- Geometria ----------
   function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
@@ -180,24 +197,19 @@ const pool = (() => {
   }
 
   // ---------- Cálculo de tiro ----------
-  // Calcula el mejor tiro en el plano cenital (2:1) y reproyecta los puntos a pantalla.
+  // Calcula el mejor tiro directamente en espacio de pantalla y dibuja ahí.
   function computeBestShot(camera) {
     if (!cue || !target || !calibCorners || calibCorners.length !== 4) return null;
 
-    // Convertir cue y target de pantalla a plano cenital.
-    const cueT = screenToTable(cue.x, cue.y, calibCorners);
-    const targetT = screenToTable(target.x, target.y, calibCorners);
-
-    const pockets = getTablePockets();
+    const pockets = getTablePockets(calibCorners);
     const results = [];
 
     for (const pocket of pockets) {
-      const pocketP = { x: pocket.u * TABLE_W, y: pocket.v * TABLE_H };
-      const ghost = ghostBall(targetT, pocketP);
+      const ghost = ghostBall(target, pocket);
 
-      const cueToGhost = dist(cueT, ghost);
-      const targetToPocket = dist(targetT, pocketP);
-      const cutAngle = angleBetween(sub(ghost, targetT), sub(pocketP, targetT));
+      const cueToGhost = dist(cue, ghost);
+      const targetToPocket = dist(target, pocket);
+      const cutAngle = angleBetween(sub(ghost, target), sub(pocket, target));
 
       let score = 0;
       score += cutAngle / Math.PI * 40;            // 0-40 por ángulo de corte
@@ -205,14 +217,8 @@ const pool = (() => {
       score += 30; // base de dificultad
       score = Math.min(100, Math.max(0, score));
 
-      // Reproyectar a pantalla para dibujar.
-      const ghostS = tableToScreen(ghost.x / TABLE_W, ghost.y / TABLE_H, calibCorners);
-      const pocketS = tableToScreen(pocket.u, pocket.v, calibCorners);
-      const cueS = tableToScreen(cueT.x / TABLE_W, cueT.y / TABLE_H, calibCorners);
-      const targetS = tableToScreen(targetT.x / TABLE_W, targetT.y / TABLE_H, calibCorners);
-
       results.push({
-        cue: cueS, ghost: ghostS, target: targetS, pocket: pocketS, score,
+        cue: cue, ghost: ghost, target: target, pocket, score,
         cutAngle, distTotal: cueToGhost + targetToPocket
       });
     }
