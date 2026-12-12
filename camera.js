@@ -87,15 +87,18 @@ const camera = (() => {
   async function processFrameNow(videoEl) {
     syncOverlaySize();
     const result = await vision.processFrame(videoEl);
-    const corners = (result.corners || []).map((p) => videoToScreen(p.x, p.y));
     const disp = getVideoDisplayRect();
-    const sx = disp.w / videoWidth;
-    const sy = disp.h / videoHeight;
-    const balls = (result.balls || []).map((b) => {
-      const s = videoToScreen(b.x, b.y);
-      const radio = b.radio * Math.min(sx, sy);
-      return { id: b.id, tipo: b.tipo, x: s.x, y: s.y, radio };
-    });
+    const corners = (result.corners || []).map((p) => ({
+      x: disp.x + p.x * disp.w,
+      y: disp.y + p.y * disp.h
+    }));
+    const balls = (result.balls || []).map((b) => ({
+      id: b.id,
+      tipo: b.tipo,
+      x: disp.x + b.x * disp.w,
+      y: disp.y + b.y * disp.h,
+      radio: b.radio * disp.w
+    }));
     lastTableCorners = corners;
     lastDetectedBalls = balls;
     lastGreenPct = result.greenPct || 0;

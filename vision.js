@@ -340,7 +340,6 @@ const vision = (() => {
     const vh = videoEl.videoHeight;
     const scale = PROC_W / vw;
     const procH = Math.round(vh * scale);
-    const invScale = 1 / scale;
 
     ensureOffscreen(procH);
     offCtx.drawImage(videoEl, 0, 0, PROC_W, procH);
@@ -369,16 +368,16 @@ const vision = (() => {
       const detected = detectBalls(imageData, corners);
       const trackedBalls = trackBalls(detected);
 
-      // Todo está en espacio de proc (0..PROC_W x 0..procH). Escalar a resolución nativa del
-      // vídeo (videoWidth x videoHeight) con invScale = vw / PROC_W, aplicado a esquinas y
-      // bolas por igual, así corners y balls comparten el mismo sistema de coordenadas nativo.
-      corners = corners.map(p => ({ x: p.x * invScale, y: p.y * invScale }));
+      // Todo se detecta en espacio de proc (0..PROC_W x 0..procH). Normalizar a 0..1 antes de
+      // devolver, para que camera.js pueda mapear directamente al rect visible de pantalla sin
+      // depender de la resolución nativa del vídeo.
+      corners = corners.map(p => ({ x: p.x / PROC_W, y: p.y / procH }));
       balls = trackedBalls.map(b => ({
         id: b.id,
         tipo: b.tipo,
-        x: b.x * invScale,
-        y: b.y * invScale,
-        radio: b.r * invScale
+        x: b.x / PROC_W,
+        y: b.y / procH,
+        radio: b.r / PROC_W
       }));
     }
 
