@@ -320,8 +320,14 @@ const pool = (() => {
 
   function render(camera) {
     clear();
+    if (canvas.width === 0 || canvas.height === 0) {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+    }
     if (camera.video && camera.video.readyState >= 2) {
-      const disp = getVideoDisplayRect();
+      const disp = camera.getVideoDisplayRect
+        ? camera.getVideoDisplayRect()
+        : { x: 0, y: 0, w: canvas.width, h: canvas.height };
       ctx.drawImage(camera.video, disp.x, disp.y, disp.w, disp.h);
     }
     drawTableContour();

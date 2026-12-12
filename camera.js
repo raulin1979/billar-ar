@@ -126,7 +126,7 @@ const camera = (() => {
 
   return {
     start, stop, screenToVideo, videoToScreen, onResize, video, overlay,
-    processFrameNow, resetDetection, syncOverlaySize,
+    processFrameNow, resetDetection, syncOverlaySize, getVideoDisplayRect,
     get lastCorners() { return lastTableCorners; },
     get lastBalls() { return lastDetectedBalls; },
     get lastGreenPct() { return lastGreenPct; }
