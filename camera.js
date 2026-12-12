@@ -23,8 +23,9 @@ const camera = (() => {
       await new Promise((resolve) => { video.onloadedmetadata = resolve; });
       videoWidth = video.videoWidth || 640;
       videoHeight = video.videoHeight || 480;
-      overlay.width = overlay.clientWidth || 1280;
-      overlay.height = overlay.clientHeight || 720;
+      const stage = document.querySelector('.stage');
+      overlay.width = stage.clientWidth || 1280;
+      overlay.height = stage.clientHeight || 720;
       video.play();
     } catch (err) {
       console.error('No se pudo acceder a la cámara:', err);
@@ -53,15 +54,17 @@ const camera = (() => {
     const sar = sw / sh;
     let w, h, x, y;
     if (ar > sar) {
-      w = sw;
-      h = sw / ar;
-      x = 0;
-      y = (sh - h) / 2;
-    } else {
+      // El video llena el alto (object-fit: cover) cuando es mas ancho relativo al stage.
       h = sh;
       w = sh * ar;
       x = (sw - w) / 2;
       y = 0;
+    } else {
+      // El video llena el ancho cuando es mas alto relativo al stage.
+      w = sw;
+      h = sw / ar;
+      x = 0;
+      y = (sh - h) / 2;
     }
     return { x, y, w, h };
   }

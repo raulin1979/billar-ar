@@ -101,7 +101,7 @@ const pool = (() => {
   // Bilineal inversa: pantalla (sx,sy) -> coordenadas normalizadas (u,v) en [0,1]x[0,1]
   // del plano cenital. Usa el mismo orden de esquinas que tableToScreen para ser consistente.
   function bilinearInverse(px, py, corners) {
-    const c00 = corners[0], c10 = corners[1], c01 = corners[2], c11 = corners[3];
+    const c00 = corners[0], c10 = corners[1], c01 = corners[3], c11 = corners[2];
     let u = 0.5, v = 0.5;
     for (let it = 0; it < 10; it++) {
       const a = (1 - u) * (1 - v);
@@ -127,7 +127,7 @@ const pool = (() => {
   // Bilineal directa: coordenadas normalizadas (u,v) del plano cenital -> pantalla.
   // Usa el mismo orden de esquinas que bilinearInverse (c00=TL, c10=TR, c01=BR, c11=BL).
   function tableToScreen(ux, uy, corners) {
-    const c00 = corners[0], c10 = corners[1], c01 = corners[2], c11 = corners[3];
+    const c00 = corners[0], c10 = corners[1], c01 = corners[3], c11 = corners[2];
     const a = (1 - ux) * (1 - uy);
     const b = ux * (1 - uy);
     const c = (1 - ux) * uy;

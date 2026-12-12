@@ -4,8 +4,8 @@ const vision = (() => {
   let loadPromise = null;
 
   // HSV para tapete verde/turquesa (OpenCV: H 0-180, S 0-255, V 0-255).
-  const HSV_LOW = [60, 35, 25];
-  const HSV_HIGH = [110, 255, 220];
+  const HSV_LOW = [35, 30, 25];
+  const HSV_HIGH = [115, 255, 240];
 
   // Plano cenital destino (pixeles), proporcion 2:1 estandar de billar.
   const TOP_W = 1000;
@@ -144,6 +144,7 @@ const vision = (() => {
     const hierarchy = new cv.Mat();
     let corners = null;
     let greenPct = 0;
+    let kernel = null;
     try {
       cv.medianBlur(srcMat, blurred, 5);
       cv.cvtColor(blurred, hsv, cv.COLOR_RGBA2HSV);
@@ -154,7 +155,7 @@ const vision = (() => {
       const count = cv.countNonZero(mask);
       greenPct = total > 0 ? count / total : 0;
 
-      const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(15, 15));
+      kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(15, 15));
       cv.morphologyEx(mask, morph, cv.MORPH_CLOSE, kernel);
       cv.findContours(morph, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
@@ -397,6 +398,12 @@ const vision = (() => {
       const det = detectTableCorners(src);
       corners = det.corners;
       greenPct = det.greenPct;
+
+      // Si el tapete esta bloqueado pero este frame no lo detecta (parpadeo),
+      // seguimos usando smoothedCorners para no perder el tablero ni las bolas.
+      if (!corners && cornersLocked && smoothedCorners) {
+        corners = smoothedCorners.map((p) => ({ x: p.x, y: p.y }));
+      }
 
       if (corners && corners.length === 4) {
         const smoothed = smoothCorners(corners);
