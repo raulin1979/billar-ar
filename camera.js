@@ -85,6 +85,7 @@ const camera = (() => {
   }
 
   async function processFrameNow(videoEl) {
+    syncOverlaySize();
     const result = await vision.processFrame(videoEl);
     const corners = (result.corners || []).map((p) => videoToScreen(p.x, p.y));
     const disp = getVideoDisplayRect();

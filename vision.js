@@ -135,7 +135,7 @@ const vision = (() => {
   // ---------- Detección y clasificación de bolas ----------
   function detectBalls(imageData, quad) {
     const { data, width, height } = imageData;
-    const shrunken = shrinkQuad(quad, 0.95);
+    const shrunken = shrinkQuad(quad, 0.96); // 4% de margen interior para no confundir huecos negros con bola 8
     const visited = new Uint8Array(width * height);
 
     function isBallPixel(x, y) {
@@ -196,7 +196,13 @@ const vision = (() => {
         const r = Math.max(w, h) / 2;
         const aspect = w / h;
 
-        if (r < 4 || r > 22) continue;
+        // Radio esperado relativo al lado corto del tapete (espacio de proc).
+        const tblW = dist(quad[0], quad[1]); // tl -> tr
+        const tblH = dist(quad[0], quad[3]); // tl -> bl
+        const shortSide = Math.min(tblW, tblH);
+        const rMin = Math.max(3, 0.03 * shortSide);
+        const rMax = Math.min(30, 0.06 * shortSide);
+        if (r < rMin || r > rMax) continue;
         if (aspect < 0.7 || aspect > 1.4) continue;
         if (count < Math.PI * r * r * 0.3) continue;
 
@@ -320,6 +326,9 @@ const vision = (() => {
       const detected = detectBalls(imageData, corners);
       const trackedBalls = trackBalls(detected);
 
+      // Todo está en espacio de proc (0..PROC_W x 0..procH). Escalar a resolución nativa del
+      // vídeo (videoWidth x videoHeight) con invScale = vw / PROC_W, aplicado a esquinas y
+      // bolas por igual, así corners y balls comparten el mismo sistema de coordenadas nativo.
       corners = corners.map(p => ({ x: p.x * invScale, y: p.y * invScale }));
       balls = trackedBalls.map(b => ({
         id: b.id,

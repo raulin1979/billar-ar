@@ -263,7 +263,8 @@ const pool = (() => {
   }
 
   function drawTrajectory(camera) {
-    if (!cue || !target) return;
+    if (!cue || !target || !calibCorners || calibCorners.length !== 4) return;
+    if (!isFinite(cue.x) || !isFinite(cue.y) || !isFinite(target.x) || !isFinite(target.y)) return;
     const shots = computeBestShot(camera);
     if (!shots || shots.length === 0) return;
 
