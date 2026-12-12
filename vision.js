@@ -1,8 +1,6 @@
 const vision = (() => {
   // Configuración de procesamiento (downscaling para ~60 FPS en móvil).
   const PROC_W = 320;
-  const GRID = 8;
-  const GRID_GREEN_PCT = 0.25;
 
   // Clasificación de tapete verde/turquesa en RGB nativo.
   // Captura tanto el verde oscuro de los bordes como el turquesa claro bajo el foco central,
@@ -86,26 +84,20 @@ const vision = (() => {
   function detectTable(imageData) {
     const { data, width, height } = imageData;
     const total = width * height;
+
+    // Máscara binaria de tapete (espacio de proc).
+    const isGreen = new Uint8Array(total);
     let greenCount = 0;
-
-    const cols = Math.ceil(width / GRID);
-    const rows = Math.ceil(height / GRID);
-    const gridGreen = new Int32Array(cols * rows);
-    const gridTotal = new Int32Array(cols * rows);
-
     for (let y = 0; y < height; y++) {
       const rowOff = y * width;
-      const gy = Math.floor(y / GRID);
       for (let x = 0; x < width; x++) {
         const i = (rowOff + x) * 4;
         const r = data[i];
         const g = data[i + 1];
         const b = data[i + 2];
-        const gi = gy * cols + Math.floor(x / GRID);
-        gridTotal[gi]++;
-        if (isTapete(r, g, b)) {
+        if (g > r * 1.12 && g > 45) {
+          isGreen[rowOff + x] = 1;
           greenCount++;
-          gridGreen[gi]++;
         }
       }
     }
@@ -113,23 +105,74 @@ const vision = (() => {
     // Porcentaje real de píxeles verdes sobre el total (top banner muestra el % real).
     const greenPct = total > 0 ? greenCount / total : 0;
 
-    // Centros de celdas "verdes" como candidatos de esquina (filtra reflejos aislados).
-    const candidates = [];
-    for (let gy = 0; gy < rows; gy++) {
-      for (let gx = 0; gx < cols; gx++) {
-        const gi = gy * cols + gx;
-        if (gridTotal[gi] > 0 && gridGreen[gi] / gridTotal[gi] >= GRID_GREEN_PCT) {
-          candidates.push({ x: gx * GRID + GRID / 2, y: gy * GRID + GRID / 2 });
+    // Componentes conexos 4-conectados (BFS) sobre los píxeles verdes.
+    const visited = new Uint8Array(total);
+    let bestArea = 0;
+    let bestTL = null, bestTR = null, bestBR = null, bestBL = null;
+
+    for (let y = 0; y < height; y++) {
+      const rowOff = y * width;
+      for (let x = 0; x < width; x++) {
+        const idx = rowOff + x;
+        if (!isGreen[idx] || visited[idx]) continue;
+
+        // BFS 4-conectada (cola iterativa).
+        const stack = [{ x, y }];
+        visited[idx] = 1;
+        let area = 0;
+        let minSum = Infinity, maxSum = -Infinity;
+        let maxDiff = -Infinity, minDiff = Infinity;
+        let pxTL = null, pxTR = null, pxBR = null, pxBL = null;
+
+        while (stack.length > 0) {
+          const p = stack.pop();
+          area++;
+          const sum = p.x + p.y;
+          const diff = p.x - p.y;
+          if (sum < minSum) { minSum = sum; pxTL = p; }
+          if (sum > maxSum) { maxSum = sum; pxBR = p; }
+          if (diff > maxDiff) { maxDiff = diff; pxTR = p; }
+          if (diff < minDiff) { minDiff = diff; pxBL = p; }
+
+          const ny = p.y;
+          if (p.x - 1 >= 0) {
+            const nidx = ny * width + (p.x - 1);
+            if (!visited[nidx] && isGreen[nidx]) { visited[nidx] = 1; stack.push({ x: p.x - 1, y: ny }); }
+          }
+          if (p.x + 1 < width) {
+            const nidx = ny * width + (p.x + 1);
+            if (!visited[nidx] && isGreen[nidx]) { visited[nidx] = 1; stack.push({ x: p.x + 1, y: ny }); }
+          }
+          if (p.y - 1 >= 0) {
+            const nidx = (p.y - 1) * width + p.x;
+            if (!visited[nidx] && isGreen[nidx]) { visited[nidx] = 1; stack.push({ x: p.x, y: p.y - 1 }); }
+          }
+          if (p.y + 1 < height) {
+            const nidx = (p.y + 1) * width + p.x;
+            if (!visited[nidx] && isGreen[nidx]) { visited[nidx] = 1; stack.push({ x: p.x, y: p.y + 1 }); }
+          }
+        }
+
+        // Quedarse con el componente más grande (el tapete real).
+        if (area > bestArea) {
+          bestArea = area;
+          bestTL = pxTL;
+          bestTR = pxTR;
+          bestBR = pxBR;
+          bestBL = pxBL;
         }
       }
     }
 
-    let corners = null;
-    if (candidates.length >= 4) {
-      corners = orderCorners(candidates);
+    // Umbral mínimo de área: el tapete debe ocupar >15% de la imagen.
+    if (bestArea <= total * 0.15 || !bestTL || !bestTR || !bestBR || !bestBL) {
+      return { corners: null, greenPct };
     }
 
-    return { corners, greenPct };
+    return {
+      corners: [bestTL, bestTR, bestBR, bestBL], // [TL, TR, BR, BL]
+      greenPct
+    };
   }
 
   // ---------- Detección y clasificación de bolas ----------
@@ -200,8 +243,8 @@ const vision = (() => {
         const tblW = dist(quad[0], quad[1]); // tl -> tr
         const tblH = dist(quad[0], quad[3]); // tl -> bl
         const shortSide = Math.min(tblW, tblH);
-        const rMin = Math.max(3, 0.03 * shortSide);
-        const rMax = Math.min(30, 0.06 * shortSide);
+        const rMin = Math.max(3, 0.025 * shortSide);
+        const rMax = Math.min(30, 0.07 * shortSide);
         if (r < rMin || r > rMax) continue;
         if (aspect < 0.7 || aspect > 1.4) continue;
         if (count < Math.PI * r * r * 0.3) continue;
