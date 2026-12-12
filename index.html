@@ -4,29 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Pool Coach — Trayectorias</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
-  <div class="app">
+  <div id="startOverlay" class="start-overlay">
+    <div class="start-card">
+      <h2>Pool Coach</h2>
+      <p>Apunta la cámara al tapete de billar.</p>
+      <button id="btnStart" class="btn btn-start">Iniciar cámara</button>
+    </div>
+  </div>
+
+  <div class="app" style="display:none">
     <div class="stage">
       <video id="cameraVideo" autoplay playsinline muted></video>
       <canvas id="overlay" class="overlay"></canvas>
     </div>
 
     <div class="toolbar">
-      <button id="btnCam" class="btn btn-cam">Iniciar cámara</button>
-      <div class="separator"></div>
-      <span class="label">Bola</span>
-      <button id="btnBallSolid" class="btn ball-btn" data-ball="solid">Lisas</button>
-      <button id="btnBallStriped" class="btn ball-btn" data-ball="striped">Rayadas</button>
-      <button id="btnBallEight" class="btn ball-btn" data-ball="eight">Bola 8</button>
-      <div class="separator"></div>
-      <span class="label">Dificultad</span>
-      <button id="btnDiffEasy" class="btn diff-btn" data-diff="easy">Verde</button>
-      <button id="btnDiffMedium" class="btn diff-btn" data-diff="medium">Naranja</button>
-      <button id="btnDiffHard" class="btn diff-btn" data-diff="hard">Rojo</button>
-      <div class="separator"></div>
-      <button id="btnDetect" class="btn btn-detect">Detectar Mesa</button>
+      <div class="ball-group">
+        <button id="btnBallSolid" class="btn ball-btn active" data-ball="solid">Lisas</button>
+        <button id="btnBallStriped" class="btn ball-btn" data-ball="striped">Rayadas</button>
+      </div>
       <button id="btnReset" class="btn btn-reset">RESETEAR</button>
     </div>
 
@@ -35,9 +34,9 @@
     </div>
   </div>
 
-  <script src="camera.js?v=6"></script>
-  <script src="pool.js?v=6"></script>
-  <script src="ui.js?v=6"></script>
-  <script src="vision.js?v=6"></script>
+  <script src="camera.js?v=7"></script>
+  <script src="pool.js?v=7"></script>
+  <script src="ui.js?v=7"></script>
+  <script src="vision.js?v=7"></script>
 </body>
 </html>

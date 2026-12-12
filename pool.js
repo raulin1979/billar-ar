@@ -2,29 +2,21 @@ const pool = (() => {
   const canvas = document.getElementById('overlay');
   const ctx = canvas.getContext('2d');
 
-  // Tipos de bola
-  const BALL = { SOLID: 'solid', STRIPED: 'striped', EIGHT: 'eight' };
-  // Dificultad -> color
-  const DIFF = {
-    easy:   { color: '#2ecc71', label: 'Verde' },
-    medium: { color: '#e67e22', label: 'Naranja' },
-    hard:   { color: '#e74c3c', label: 'Rojo' }
-  };
+  // Tipos de bola detectada / objetivo.
+  const BALL = { SOLID: 'solid', STRIPED: 'striped', EIGHT: 'eight', CUE: 'cue' };
 
-  let ballType = BALL.SOLID;
-  let difficulty = 'easy';
+  // Color del trazado de tiro (único, sin selectores de dificultad).
+  const SHOT_COLOR = '#2ecc71';
 
-  // Calibracion: 4 esquinas de la mesa en pantalla (orden: TL, TR, BR, BL).
-  // Ahora proviene de la deteccion automatica de vision (no requiere calibracion manual).
+  // 4 esquinas del tapete en pantalla (orden: TL, TR, BR, BL).
+  // Proviene de la detección automática de visión.
   let calibCorners = null;
-  let calibrating = false;
 
   // Posiciones en espacio de pantalla (overlay).
   let cue = null;      // bola blanca
   let target = null;   // bola objetivo
-  let detectedBalls = []; // bolas detectadas por vision artificial
+  let detectedBalls = []; // bolas detectadas por visión artificial
 
-  // Radio aproximado de una bola en pantalla (px).
   const BALL_R = 14;
 
   // ---------- Dibujo ----------
@@ -60,12 +52,11 @@ const pool = (() => {
     });
   }
 
-  // Dibuja una linea recta entre dos puntos, asegurando que NO se sale del
-  // rectangulo de la mesa (clampa el segmento al rectangulo).
+  // Dibuja una línea recta entre dos puntos, clampando al rectángulo de la mesa
+  // para que la raya nunca salga fuera.
   function drawStraightSegment(p0, p1, color, width = 5, dash = [12, 10], tableRect) {
     if (!p0 || !p1) return;
     const { left, top, right, bottom } = tableRect || { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
-    // Clampa ambos extremos al rectangulo de la mesa para que la raya nunca salga fuera.
     const a = {
       x: Math.max(left, Math.min(right, p0.x)),
       y: Math.max(top, Math.min(bottom, p0.y))
@@ -102,7 +93,7 @@ const pool = (() => {
     ctx.stroke();
   }
 
-  // ---------- Calibracion / reprojeccion ----------
+  // ---------- Calibración / reprojección (bilineal inversa) ----------
   function bilinearInverse(px, py, corners) {
     const c00 = corners[0], c10 = corners[1], c01 = corners[2], c11 = corners[3];
     let u = 0.5, v = 0.5;
@@ -127,14 +118,8 @@ const pool = (() => {
     return { u: Math.max(0, Math.min(1, u)), v: Math.max(0, Math.min(1, v)) };
   }
 
-  function screenToTable(sx, sy) {
-    if (!calibCorners) return null;
-    return bilinearInverse(sx, sy, calibCorners);
-  }
-
   // ---------- Troneras ----------
-  // 6 troneras calculadas sobre los bordes del poligono de 4 esquinas detectado:
-  // 4 esquinas + punto medio de cada lado largo (top y bottom).
+  // 6 troneras sobre los bordes del polígono: 4 esquinas + punto medio de cada lado largo.
   function getPockets(tablePoly) {
     if (!tablePoly || tablePoly.length !== 4) return [];
     const [tl, tr, br, bl] = tablePoly;
@@ -143,22 +128,29 @@ const pool = (() => {
     return [tl, tr, br, bl, midTop, midBot];
   }
 
-  // ---------- Geometria ----------
+  // ---------- Geometría ----------
   function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
   function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y }; }
   function add(a, b) { return { x: a.x + b.x, y: a.y + b.y }; }
   function scale(v, s) { return { x: v.x * s, y: v.y * s }; }
   function norm(v) { const d = Math.hypot(v.x, v.y) || 1; return { x: v.x / d, y: v.y / d }; }
 
-  // Punto de impacto (ghost ball): centro de la blanca en el momento de golpear
+  // Punto de impacto (bola fantasma): centro de la blanca en el momento de golpear
   // a la bola objetivo para enviarla hacia la tronera.
   function ghostBall(targetP, pocketP) {
     const dir = norm(sub(targetP, pocketP));
     return add(targetP, scale(dir, BALL_R * 2));
   }
 
-  // ---------- Calculo de tiro ----------
-  // Poligono de la mesa (4 esquinas) en pantalla, o fallback = area de video.
+  function angleBetween(a, b) {
+    const dot = a.x * b.x + a.y * b.y;
+    const na = Math.hypot(a.x, a.y) || 1;
+    const nb = Math.hypot(b.x, b.y) || 1;
+    const c = Math.max(-1, Math.min(1, dot / (na * nb)));
+    return Math.acos(c);
+  }
+
+  // ---------- Cálculo de tiro ----------
   function getTablePoly(camera) {
     if (calibCorners && calibCorners.length === 4) {
       return calibCorners;
@@ -173,7 +165,6 @@ const pool = (() => {
     ];
   }
 
-  // Rectangulo bounding del poligono (para clamp de lineas).
   function getTableRect(tablePoly) {
     if (!tablePoly || tablePoly.length === 0) return null;
     const xs = tablePoly.map(c => c.x);
@@ -181,24 +172,22 @@ const pool = (() => {
     return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
   }
 
-  // Calcular el mejor tiro para la bola objetivo dada hacia las 6 troneras.
-  // Devuelve { cue, ghost, target, pocket, difficulty: 0-100 } (sin rebotes, 2 segmentos).
+  // Calcula el mejor tiro para la bola objetivo hacia las 6 troneras.
+  // Devuelve los 3 mejores tiros ordenados por dificultad (score 0-100).
   function computeBestShot(camera) {
     if (!cue || !target) return null;
     const tablePoly = getTablePoly(camera);
     const tableRect = getTableRect(tablePoly);
     const pockets = getPockets(tablePoly);
-    const diff = DIFF[difficulty];
     const results = [];
 
     for (const pocket of pockets) {
       const ghost = ghostBall(target, pocket);
-      // Dificultad: angulo de corte (mas cerca de 90 = mas dificil), distancia.
       const cueToGhost = dist(cue, ghost);
       const targetToPocket = dist(target, pocket);
       const cutAngle = angleBetween(sub(ghost, target), sub(pocket, target));
       let score = 0;
-      score += cutAngle / Math.PI * 40;            // 0-40 por angulo de corte
+      score += cutAngle / Math.PI * 40;            // 0-40 por ángulo de corte
       score += Math.min(cueToGhost + targetToPocket, 1000) / 1000 * 30; // 0-30 por distancia
       score += 30; // base de dificultad
       score = Math.min(100, Math.max(0, score));
@@ -211,47 +200,8 @@ const pool = (() => {
     return results.slice(0, 3);
   }
 
-  function angleBetween(a, b) {
-    const dot = a.x * b.x + a.y * b.y;
-    const na = Math.hypot(a.x, a.y) || 1;
-    const nb = Math.hypot(b.x, b.y) || 1;
-    const c = Math.max(-1, Math.min(1, dot / (na * nb)));
-    return Math.acos(c);
-  }
-
   // ---------- Renderizado ----------
-  function drawTrajectory(camera) {
-    if (!cue || !target) return;
-    const tablePoly = getTablePoly(camera);
-    const tableRect = getTableRect(tablePoly);
-    const shots = computeBestShot(camera);
-    if (!shots || shots.length === 0) return;
-
-    const best = shots[0];
-    const diff = DIFF[difficulty];
-
-    // Rama blanca -> ghost ball (segmento recto, clampado al rectangulo de la mesa)
-    drawStraightSegment(cue, best.ghost, diff.color, 5, [12, 10], tableRect);
-    drawCircle(best.ghost, 10, diff.color, false); // fantasma (arillo)
-    drawCircle(cue, 10, '#fff', true);
-
-    // Rama bola objetivo -> tronera (segmento recto, clampado al rectangulo de la mesa)
-    drawStraightSegment(target, best.pocket, diff.color, 5, [12, 10], tableRect);
-    drawCircle(target, 10, '#000', true);
-    drawCircle(best.pocket, 9, diff.color, true);
-
-    // Alternativas siguientes (mas sutiles)
-    shots.slice(1, 3).forEach((s, i) => {
-      const alphaColor = i === 0 ? '#a7d7a5' : '#7fb06f';
-      drawStraightSegment(cue, s.ghost, alphaColor, 3, [8, 6], tableRect);
-      drawStraightSegment(target, s.pocket, alphaColor, 3, [8, 6], tableRect);
-      drawCircle(s.ghost, 7, alphaColor, false);
-    });
-  }
-
-  // Contorno verde del tapete detectado: se dibuja solo mientras haya mesa
-// encuadrada y se borra inmediatamente al perderla (calibCorners se nula cada frame).
-function drawTableContour() {
+  function drawTableContour() {
     if (!calibCorners || calibCorners.length !== 4) return;
     const pts = [calibCorners[0], calibCorners[1], calibCorners[2], calibCorners[3], calibCorners[0]];
     ctx.beginPath();
@@ -262,25 +212,34 @@ function drawTableContour() {
     ctx.setLineDash([10, 8]);
     ctx.stroke();
     ctx.setLineDash([]);
-}
+  }
 
-function drawCalibration(camera) {
-    if (!calibrating) return;
-    const diff = DIFF[difficulty];
-    calibCorners.forEach((c) => {
-      drawCircle(c, 6, diff.color, true);
+  function drawTrajectory(camera) {
+    if (!cue || !target) return;
+    const tablePoly = getTablePoly(camera);
+    const tableRect = getTableRect(tablePoly);
+    const shots = computeBestShot(camera);
+    if (!shots || shots.length === 0) return;
+
+    const best = shots[0];
+
+    // Rama blanca -> bola fantasma
+    drawStraightSegment(cue, best.ghost, SHOT_COLOR, 5, [12, 10], tableRect);
+    drawCircle(best.ghost, 10, SHOT_COLOR, false); // fantasma (arillo)
+    drawCircle(cue, 10, '#fff', true);
+
+    // Rama bola objetivo -> tronera
+    drawStraightSegment(target, best.pocket, SHOT_COLOR, 5, [12, 10], tableRect);
+    drawCircle(target, 10, '#000', true);
+    drawCircle(best.pocket, 9, SHOT_COLOR, true);
+
+    // Alternativas siguientes (más sutiles)
+    shots.slice(1, 3).forEach((s, i) => {
+      const alphaColor = i === 0 ? '#a7d7a5' : '#7fb06f';
+      drawStraightSegment(cue, s.ghost, alphaColor, 3, [8, 6], tableRect);
+      drawStraightSegment(target, s.pocket, alphaColor, 3, [8, 6], tableRect);
+      drawCircle(s.ghost, 7, alphaColor, false);
     });
-    if (calibCorners.length === 4) {
-      const pts = [calibCorners[0], calibCorners[1], calibCorners[2], calibCorners[3], calibCorners[0]];
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.strokeStyle = diff.color;
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
   }
 
   function render(camera) {
@@ -288,15 +247,12 @@ function drawCalibration(camera) {
     drawTableContour();
     drawDetectedBalls();
     drawTrajectory(camera);
-    drawCalibration(camera);
     requestAnimationFrame(() => render(camera));
   }
 
   return {
-    BALL, DIFF,
-    setBallType(t) { ballType = t; },
-    setDifficulty(d) { difficulty = d; },
-    setCalibrating(v) { calibrating = v; },
+    BALL,
+    setBallType(t) { /* tipo de bola objetivo gestionado en ui.js */ },
     setCorners(c) { calibCorners = c; },
     setCue(p) { cue = p; },
     setTarget(p) { target = p; },
