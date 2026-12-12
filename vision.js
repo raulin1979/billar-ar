@@ -4,8 +4,8 @@ const vision = (() => {
   let loadPromise = null;
 
   // HSV para tapete verde/turquesa (OpenCV: H 0-180, S 0-255, V 0-255).
-  const HSV_LOW = [35, 30, 25];
-  const HSV_HIGH = [115, 255, 240];
+  const HSV_LOW = [30, 20, 20];
+  const HSV_HIGH = [120, 255, 255];
 
   // Plano cenital destino (pixeles), proporcion 2:1 estandar de billar.
   const TOP_W = 1000;
@@ -148,14 +148,15 @@ const vision = (() => {
     try {
       cv.medianBlur(srcMat, blurred, 5);
       cv.cvtColor(blurred, hsv, cv.COLOR_RGBA2HSV);
-      cv.inRange(hsv,
-        new cv.Scalar(HSV_LOW[0], HSV_LOW[1], HSV_LOW[2], 0),
-        new cv.Scalar(HSV_HIGH[0], HSV_HIGH[1], HSV_HIGH[2], 0), mask);
+      const low = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [HSV_LOW[0], HSV_LOW[1], HSV_LOW[2], 0]);
+      const high = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [HSV_HIGH[0], HSV_HIGH[1], HSV_HIGH[2], 255]);
+      cv.inRange(hsv, low, high, mask);
+      low.delete(); high.delete();
       const total = mask.rows * mask.cols;
       const count = cv.countNonZero(mask);
       greenPct = total > 0 ? count / total : 0;
 
-      kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(15, 15));
+      kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(25, 25));
       cv.morphologyEx(mask, morph, cv.MORPH_CLOSE, kernel);
       cv.findContours(morph, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
@@ -375,6 +376,8 @@ const vision = (() => {
   async function processFrame(videoEl) {
     const ok = await ensureOpenCV();
     if (!ok || !cv) return { corners: null, balls: [], greenPct: 0, announced: false };
+
+    if (!videoEl || !videoEl.videoWidth) return { corners: null, balls: [], greenPct: 0, announced: false };
 
     const vw = videoEl.videoWidth || 640;
     const vh = videoEl.videoHeight || 480;

@@ -91,6 +91,7 @@ const ui = (() => {
       frame = await camera.processFrameNow(cameraEl);
     } catch (err) {
       console.error('Vision frame error:', err);
+      if (visionStatusText) visionStatusText.textContent = 'Error CV: ' + err.message;
     }
 
     pool.setDetectedBalls(frame.balls || []);
