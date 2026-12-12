@@ -3,30 +3,34 @@ const camera = (() => {
   const overlay = document.getElementById('overlay');
   let stream = null;
 
-  // Dimensiones nativas del vídeo (espacio de cámara).
   let videoWidth = 640;
   let videoHeight = 480;
 
-  // Última detección estable del tapete (4 esquinas en coordenadas de pantalla/overlay).
   let lastTableCorners = null;
   let tableDetectedAnnounced = false;
   let lastDetectedBalls = [];
   let lastGreenPct = 0;
 
+  function syncOverlaySize() {
+    const stage = document.querySelector('.stage');
+    if (stage && overlay) {
+      overlay.width = stage.clientWidth || window.innerWidth;
+      overlay.height = stage.clientHeight || window.innerHeight;
+    }
+  }
+
   async function start() {
     if (stream) return;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: 1280, height: 720 }
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
       });
       video.srcObject = stream;
       await new Promise((resolve) => { video.onloadedmetadata = resolve; });
       videoWidth = video.videoWidth || 640;
       videoHeight = video.videoHeight || 480;
-      const stage = document.querySelector('.stage');
-      overlay.width = stage.clientWidth || 1280;
-      overlay.height = stage.clientHeight || 720;
-      video.play();
+      syncOverlaySize();
+      await video.play();
     } catch (err) {
       console.error('No se pudo acceder a la cámara:', err);
       throw err;
@@ -44,8 +48,6 @@ const camera = (() => {
     lastDetectedBalls = [];
   }
 
-  // Rectángulo donde se dibuja realmente el vídeo dentro del stage (object-fit: cover),
-  // para mapear coordenadas pantalla <-> cámara.
   function getVideoDisplayRect() {
     const stage = document.querySelector('.stage');
     const sw = stage.clientWidth;
@@ -54,13 +56,11 @@ const camera = (() => {
     const sar = sw / sh;
     let w, h, x, y;
     if (ar > sar) {
-      // El video llena el alto (object-fit: cover) cuando es mas ancho relativo al stage.
       h = sh;
       w = sh * ar;
       x = (sw - w) / 2;
       y = 0;
     } else {
-      // El video llena el ancho cuando es mas alto relativo al stage.
       w = sw;
       h = sw / ar;
       x = 0;
@@ -69,7 +69,6 @@ const camera = (() => {
     return { x, y, w, h };
   }
 
-  // Coordenadas de pantalla -> coordenadas de cámara/vídeo.
   function screenToVideo(sx, sy) {
     const r = getVideoDisplayRect();
     if (sx < r.x || sx > r.x + r.w || sy < r.y || sy > r.y + r.h) return null;
@@ -78,7 +77,6 @@ const camera = (() => {
     return { x: nx * videoWidth, y: ny * videoHeight };
   }
 
-  // Coordenadas de cámara/vídeo -> coordenadas de pantalla (overlay).
   function videoToScreen(vx, vy) {
     const r = getVideoDisplayRect();
     const nx = vx / videoWidth;
@@ -86,18 +84,14 @@ const camera = (() => {
     return { x: r.x + nx * r.w, y: r.y + ny * r.h };
   }
 
-  // Ejecuta detección de tapete y bolas en el frame actual (lógica CV en vision.js).
-  // Las coordenadas vienen en espacio de vídeo nativo y se convierten a pantalla (overlay).
   async function processFrameNow(videoEl) {
     const result = await vision.processFrame(videoEl);
-    // Esquinas de video -> pantalla.
-    const corners = (result.corners || []).map((p) => camera.videoToScreen(p.x, p.y));
-    // Bolas de video -> pantalla, con radio escalado al rectangulo visible del vídeo.
+    const corners = (result.corners || []).map((p) => videoToScreen(p.x, p.y));
     const disp = getVideoDisplayRect();
     const sx = disp.w / videoWidth;
     const sy = disp.h / videoHeight;
     const balls = (result.balls || []).map((b) => {
-      const s = camera.videoToScreen(b.x, b.y);
+      const s = videoToScreen(b.x, b.y);
       const radio = b.radio * Math.min(sx, sy);
       return { id: b.id, tipo: b.tipo, x: s.x, y: s.y, radio };
     });
@@ -116,14 +110,19 @@ const camera = (() => {
   }
 
   function onResize(cb) {
-    const ro = new ResizeObserver(() => cb && cb());
+    const ro = new ResizeObserver(() => {
+      syncOverlaySize();
+      if (cb) cb();
+    });
     ro.observe(document.querySelector('.stage'));
     ro.observe(overlay);
   }
 
+  window.addEventListener('resize', syncOverlaySize);
+
   return {
     start, stop, screenToVideo, videoToScreen, onResize, video, overlay,
-    processFrameNow, resetDetection,
+    processFrameNow, resetDetection, syncOverlaySize,
     get lastCorners() { return lastTableCorners; },
     get lastBalls() { return lastDetectedBalls; },
     get lastGreenPct() { return lastGreenPct; }
