@@ -5,6 +5,7 @@ const ui = (() => {
   const btnSolid = document.getElementById('btnBallSolid');
   const btnStriped = document.getElementById('btnBallStriped');
   const btnReset = document.getElementById('btnReset');
+  const btnCameraToggle = document.getElementById('btnCameraToggle');
   const visionStatusText = document.getElementById('visionStatusText');
   const ballsCountText = document.getElementById('ballsCount');
   const overlay = document.getElementById('overlay');
@@ -59,14 +60,13 @@ const ui = (() => {
       app.style.display = 'flex';
       pool.render(camera);
       await startVision();
+      setCameraIcon(true);
     } catch (err) {
       alert('No se pudo iniciar la cámara: ' + err.message);
     }
   }
 
   btnStart.addEventListener('click', startCamera);
-  // Toque libre en pantalla también inicia la cámara (comodidad móvil).
-  overlay.addEventListener('click', startCamera);
 
   // ---------- Vision continua ----------
   async function startVision() {
@@ -141,6 +141,34 @@ const ui = (() => {
 
   btnSolid.addEventListener('click', () => selectBallType('solid'));
   btnStriped.addEventListener('click', () => selectBallType('striped'));
+
+  // ---------- Botón toggle de cámara (icono Play/Stop) ----------
+  const ICON_PLAY = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5,3 19,12 5,21" /></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="6" width="12" height="12" /></svg>';
+
+  function setCameraIcon(isActive) {
+    if (!btnCameraToggle) return;
+    btnCameraToggle.classList.toggle('is-active', isActive);
+    btnCameraToggle.innerHTML = isActive ? ICON_STOP : ICON_PLAY;
+  }
+
+  async function toggleCamera() {
+    if (cameraActive) {
+      stopVision();
+      camera.stop();
+      pool.clear();
+      cameraActive = false;
+      setCameraIcon(false);
+    } else {
+      await startCamera();
+      setCameraIcon(true);
+    }
+  }
+
+  btnCameraToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleCamera();
+  });
 
   return {};
 })();

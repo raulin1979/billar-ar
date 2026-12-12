@@ -163,6 +163,22 @@ html, body {
 .btn.btn-reset { background: #b33939; }
 .btn.btn-reset:active { background: #c44545; }
 
+.btn-icon {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #1e5a3c;
+  color: #0b1f14;
+}
+.btn-icon:active { background: #2ecc71; }
+.btn-icon.is-active {
+  background: #b33939;
+  color: #fff;
+}
+.btn-icon.is-active svg { fill: #fff; }
+
 .vision-status {
   position: absolute;
   top: 8px;
